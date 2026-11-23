@@ -5,42 +5,40 @@ build-backend = "hatchling.build"
 [project]
 name = "drift-catcher"
 version = "0.1.0"
-description = "Compare Pi-hole Instances and resolve drift"
+description = "Drift catcher"
+license = {file = "LICENSE"}
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.115.0",
-    "jinja2>=3.1.4",
-    "httpx[http2]>=0.28.0",
-    "pyyaml>=6.0.2",
-    "pydantic[email]>=2.9.0",
-    "apprise>=1.5.0",
-    "uvicorn[standard]>=0.32.0",
-    "starlette>=0.41.0",
-    "ruff>=0.6.0",
-    "pytest>=8.3.0",
-    "pytest-asyncio>=0.24.0",
-    "respx>=0.22.0",
+    "fastapi",
+    "uvicorn[standard]",
+    "jinja2",
+    "python-multipart",
+    "httpx",
+    "pydantic>=2",
+    "pyyaml",
+    "apprise",
+    "itsdangerous",
 ]
 
-[project.optional-dependencies]
+[project.dependency-groups]
 dev = [
-    "pytest>=8.3.0",
-    "pytest-asyncio>=0.24.0",
-    "respx>=0.22.0",
+    "pytest",
+    "pytest-asyncio",
+    "respx",
+    "ruff",
 ]
+
+[tool.ruff]
+line-length = 100
+select = ["E", "F", "I", "UP", "B", "SIM", "S"]
+per-file-ignores = {"tests/**" = ["S101"]}
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/drift_catcher"]
 
-[tool.ruff]
-line-length = 88
-target-version = "py312"
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests/unit"]
 
-[tool.ruff.lint]
-select = ["E", "F", "I", "N", "W", "B", "C4", "UP", "SIM", "RUF"]
-ignore = [
-    "E501",  # line too long (ruff formatter handles this)
-]
-
-[tool.ruff.lint.isort]
-known-first-party = ["drift_catcher"]
+[project.scripts]
+drift-catcher = "drift_catcher.main:run"

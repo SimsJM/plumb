@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.db
+.env
+config.yml
+!config.example.yml
+.DS_Store

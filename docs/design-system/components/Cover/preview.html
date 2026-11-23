@@ -1,0 +1,36 @@
+<!-- @dsCard height=288 -->
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Plumb</title>
+<style>
+ html,body{margin:0;height:100%}
+ body{background:var(--surface);color:var(--ink);font-family:var(--font-sans);overflow:hidden}
+ .cover{position:relative;height:288px;overflow:hidden}
+ .art{position:absolute;top:0;left:480px;width:480px;height:288px;overflow:hidden}
+ .art svg{display:block;width:480px;height:288px}
+ .deep{fill:var(--sidebar)} .blue{fill:var(--primary)} .green{fill:var(--in-step)} .amber{fill:var(--drift)} .red{fill:var(--conflict)}
+ .tile{rx:var(--radius-md)}
+ .line{stroke:var(--ink);stroke-width:1}
+ .bob{fill:var(--raspberry)}
+ .words{position:absolute;left:var(--space-6);bottom:var(--space-6);max-width:440px}
+ .name{margin:0;font-size:120px;line-height:.9;font-weight:600;letter-spacing:-.02em;color:var(--ink)}
+ .tag{margin:var(--space-2) 0 0 4px;font-size:14px;line-height:20px;color:var(--ink-muted)}
+</style></head>
+<body><div class="cover">
+<div class="art" aria-hidden="true">
+<svg viewBox="0 0 480 288" width="480" height="288">
+<!--
+ blocks      sidebar 120 wide full height bleeding off the right (the admin's dark rail) · primary 150×120 top bar slab bled off the top · in-step 150×90, drift 90×90, conflict 60×60 stat tiles — ≈40% of 960×288
+ arrangement the Pi-hole admin composed abstractly: rail on the right, blue bar on top, stat tiles stepping down in size along one baseline space-6 above the bottom
+ pattern     a literal plumb line from "Plumb … checked against one true reference": one ink hairline from the top edge with a raspberry bob (radius-full disc), hanging truly vertical past tiles of uneven height
+ scales      sides in space-3 multiples (15px); gutters space-3; baseline space-6; corners radius-md, bob radius-full
+-->
+<rect class="blue tile" x="15" y="-15" width="225" height="120" rx="3"/>
+<rect class="green tile" x="15" y="168" width="150" height="90" rx="3"/>
+<rect class="amber tile" x="180" y="168" width="90" height="90" rx="3"/>
+<rect class="red tile" x="285" y="198" width="60" height="60" rx="3"/>
+<rect class="deep" x="360" y="0" width="120" height="288"/>
+<line class="line" x1="300" y1="0" x2="300" y2="150"/>
+<circle class="bob" cx="300" cy="160" r="10"/>
+</svg></div>
+<div class="words"><p class="name">Plumb</p><p class="tag">Every Pi-hole, checked against one true Primary.</p></div>
+</div></body></html>

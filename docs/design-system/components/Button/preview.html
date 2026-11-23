@@ -1,0 +1,11 @@
+<!-- @dsCard group="Actions" height=72 -->
+<!doctype html><html><head><meta charset="utf-8"><title>Button</title><style>html,body{margin:0}body{background:var(--surface);color:var(--ink);font-family:var(--font-sans);font-size:14px;line-height:20px;padding:var(--space-3)}
+.row{display:flex;gap:var(--space-2);flex-wrap:wrap}
+.b{font:600 14px/20px var(--font-sans);padding:6px 12px;border-radius:var(--radius-md);border:1px solid var(--line);background:var(--surface-raised);color:var(--ink);cursor:pointer}
+.b:focus-visible{outline:none;box-shadow:var(--focus-ring)}
+.p{background:var(--primary-strong);border-color:var(--primary-strong);color:var(--on-fill)}
+.d{background:var(--conflict);border-color:var(--conflict);color:var(--on-fill);font-size:16px}
+.b:disabled{opacity:.5;cursor:not-allowed}
+</style></head><body><div class="row">
+<button class="b p">Revert pihole-2</button><button class="b">Promote to Primary</button><button class="b" disabled title="Replicas disagree, so pick one in a Revert instead">Promote</button><button class="b">Undo</button><button class="b d">Turn on Auto-revert</button>
+</div></body></html>
