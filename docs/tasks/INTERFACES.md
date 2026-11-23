@@ -1,0 +1,223 @@
+# Shared interfaces
+
+These are the contracts between modules. Implement them exactly as written. Private helpers are up to you.
+
+Package: `src/drift_catcher/`.
+
+## config.py
+
+```python
+class ConfigError(Exception): ...
+
+class InstanceConfig(BaseModel):          # pydantic v2
+    name: str
+    url: str                              # https://... or http://... (needs allow_insecure_http)
+    password: SecretStr                   # resolved from env var named by YAML `password_env`
+    ca_cert: Path | None = None
+    verify_tls: bool = True
+    allow_insecure_http: bool = False
+
+class NotificationEvents(BaseModel):
+    drift_found: bool = True
+    drift_cleared: bool = True
+    instance_unreachable: bool = True
+    instance_recovered: bool = True
+    gravity_failed: bool = True
+
+class NotificationsConfig(BaseModel):
+    urls: list[str] = []
+    events: NotificationEvents = NotificationEvents()
+
+class AppConfig(BaseModel):
+    check_interval_seconds: int = 300
+    bind: str = "127.0.0.1"               # env DRIFT_BIND overrides
+    port: int = 8080
+    public_url: str | None = None
+    auth: Literal["builtin", "none"] = "builtin"
+    database: Path = Path("/data/drift-catcher.db")
+    primary: InstanceConfig
+    replicas: list[InstanceConfig]        # at least 1
+    notifications: NotificationsConfig = NotificationsConfig()
+    secret_key: SecretStr                 # env DRIFT_SECRET_KEY
+    admin_password: SecretStr | None      # env DRIFT_ADMIN_PASSWORD
+
+    def instance(self, name: str) -> InstanceConfig: ...   # KeyError if unknown
+
+def load_config(path: Path | None = None, env: Mapping[str, str] = os.environ) -> AppConfig
+    # path defaults to env DRIFT_CONFIG, else /config/config.yml. Raises ConfigError.
+def startup_warnings(cfg: AppConfig) -> list[str]
+```
+
+## items.py
+
+```python
+class Setting(StrEnum):
+    BLOCKLISTS = "blocklists"
+    DOMAINS = "domains"
+    GROUPS = "groups"
+    CLIENTS = "clients"
+    LOCAL_DNS = "local_dns"
+    CNAMES = "cnames"
+
+Key = tuple[str, ...]
+
+@dataclass(frozen=True)
+class Item:
+    setting: Setting
+    key: Key
+    fields: dict[str, Any]                # compared fields only; groups = sorted list of group NAMES
+
+Snapshot = dict[Setting, dict[Key, Item]]  # every Setting present, possibly empty
+
+def normalise(setting: Setting, raw: list[Any], group_names: dict[int, str]) -> dict[Key, Item]
+def to_payload(item: Item, group_ids: dict[str, int]) -> dict[str, Any]   # body for create/update
+def item_to_json(item: Item | None) -> str | None
+def item_from_json(data: str | None) -> Item | None
+```
+
+## pihole.py
+
+```python
+class InstanceUnreachable(Exception): ...   # connection error, timeout, 5xx
+class PiholeError(Exception): ...           # 4xx or unexpected response
+
+class PiholeClient:
+    def __init__(self, cfg: InstanceConfig, transport: httpx.AsyncBaseTransport | None = None): ...
+    async def __aenter__(self) -> "PiholeClient": ...   # logs in
+    async def __aexit__(self, *exc) -> None: ...         # ALWAYS logs out
+    async def snapshot(self) -> Snapshot: ...
+    async def group_ids(self) -> dict[str, int]: ...     # name -> id on THIS instance
+    async def create(self, item: Item) -> None: ...
+    async def update(self, item: Item) -> None: ...
+    async def delete(self, item: Item) -> None: ...
+    async def run_gravity(self, timeout: float = 600) -> None: ...   # raises PiholeError on failure
+
+ClientFactory = Callable[[InstanceConfig], PiholeClient]
+```
+
+`create` and `update` convert group names to IDs using `group_ids()` themselves.
+
+## diff.py
+
+```python
+class DriftKind(StrEnum):
+    MISSING = "missing"     # on Primary, not on Replica
+    EXTRA = "extra"         # on Replica, not on Primary
+    CHANGED = "changed"     # on both, fields differ
+
+@dataclass(frozen=True)
+class Drift:
+    replica: str
+    setting: Setting
+    key: Key
+    kind: DriftKind
+    primary_state: Item | None
+    replica_state: Item | None
+    conflict: bool = False
+
+Status = Literal["ok", "drift", "unreachable", "stale", "rebuilding"]
+
+@dataclass
+class CheckResult:
+    at: datetime                         # UTC
+    primary_reachable: bool
+    statuses: dict[str, Status]          # every Instance name, including the Primary
+    drift: dict[str, list[Drift]]        # Replica name -> Drift (empty list if none)
+
+def compare(primary: Snapshot, replica_name: str, replica: Snapshot) -> list[Drift]
+def mark_conflicts(drift: dict[str, list[Drift]]) -> dict[str, list[Drift]]
+def fingerprint(drift: list[Drift]) -> str          # stable hash; "" for no Drift
+```
+
+## history.py
+
+```python
+@dataclass
+class HistoryEntry:
+    id: int | None
+    at: datetime
+    actor: str                     # "admin" or "anonymous"
+    action: Literal["revert", "promote", "undo"]
+    instance: str                  # Instance written to
+    setting: Setting
+    item_key: Key
+    before: Item | None
+    after: Item | None
+    undo_of: int | None
+    ok: bool
+    error: str | None
+
+@dataclass
+class InstanceState:
+    name: str
+    status: Status
+    drift_fingerprint: str
+    last_check_at: datetime | None
+
+class HistoryStore:
+    def __init__(self, path: Path): ...             # creates tables if missing
+    def record(self, entry: HistoryEntry) -> int: ...
+    def get(self, entry_id: int) -> HistoryEntry | None: ...
+    def list(self, *, instance: str | None = None, action: str | None = None,
+             setting: Setting | None = None, limit: int = 50, offset: int = 0) -> list[HistoryEntry]: ...
+    def count(self, *, instance: str | None = None, action: str | None = None,
+              setting: Setting | None = None) -> int: ...
+    def get_state(self, name: str) -> InstanceState | None: ...
+    def set_state(self, state: InstanceState) -> None: ...
+```
+
+## apply.py
+
+```python
+Selection = list[tuple[Setting, Key]]
+
+@dataclass
+class ItemResult:
+    setting: Setting
+    key: Key
+    ok: bool
+    message: str
+
+async def apply_action(action: Literal["revert", "promote"], replica: str, selected: Selection,
+                       seen: dict[tuple[Setting, Key], Drift], cfg: AppConfig,
+                       history: HistoryStore, client_factory: ClientFactory,
+                       actor: str) -> tuple[list[ItemResult], set[str]]
+    # returns (results, names of Instances whose BLOCKLISTS changed -> need gravity)
+
+async def undo_entry(entry_id: int, cfg: AppConfig, history: HistoryStore,
+                     client_factory: ClientFactory, actor: str) -> tuple[ItemResult, set[str]]
+```
+
+## notify.py
+
+```python
+Event = Literal["drift_found", "drift_cleared", "instance_unreachable",
+                "instance_recovered", "gravity_failed"]
+
+def transitions(prev: InstanceState | None, new: InstanceState) -> list[Event]
+
+class Notifier:
+    def __init__(self, cfg: NotificationsConfig, public_url: str | None,
+                 send: Callable[[str, str], None] | None = None): ...   # send(title, body); default uses apprise
+    def emit(self, event: Event, instance: str, body: str) -> None: ...  # respects cfg.events; never raises
+```
+
+## runner.py
+
+```python
+class Runner:
+    def __init__(self, cfg: AppConfig, history: HistoryStore, notifier: Notifier,
+                 client_factory: ClientFactory = PiholeClient): ...
+    latest: CheckResult | None
+    rebuilding: set[str]                       # Instances currently running gravity
+    async def check(self) -> CheckResult: ...  # under the global lock
+    async def apply(self, action, replica: str, selected: Selection, actor: str) -> list[ItemResult]: ...
+    async def undo(self, entry_id: int, actor: str) -> ItemResult: ...
+    async def run_forever(self) -> None: ... # check at start, then every interval
+```
+
+## main.py
+
+```python
+def create_app(cfg: AppConfig | None = None, runner: Runner | None = None) -> FastAPI
+```

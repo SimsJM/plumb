@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - Drift Catcher{% endblock %}
+
+{% block content %}
+<div class="container">
+    <header>
+        <h1>Drift Catcher</h1>
+        {% if config.public_url %}
+        <p><a href="{{ config.public_url }}/history">History</a></p>
+        {% endif %}
+    </header>
+
+    <div class="card">
+        <button hx-get="/api/check" hx-trigger="click" hx-target="#check-result">Check now</button>
+        <div id="check-result"></div>
+    </div>
+
+    {% if result and result.replicas %}
+    {% for name, (reachable, drifts) in result.replicas.items() %}
+    <div class="card">
+        <h2>{{ name }}</h2>
+        <p>
+            Status: 
+            <span class="status-{{ 'ok' if reachable and not drifts else 'drift' if drifts else 'unreachable' }}">
+                {{ 'OK' if reachable and not drifts }}
+                {{ 'Drift' if drifts }}
+                {{ 'Unreachable' if not reachable }}
+            </span>
+        </p>
+        <p>Last Check: {{ result.last_check_at }}</p>
+        {% if drifts %}
+        <p><strong>{{ drifts|length }} Drift(s)</strong></p>
+        <a href="/replicas/{{ name }}">View Details →</a>
+        {% endif %}
+    </div>
+    {% endfor %}
+    {% else %}
+    <div class="card">
+        <p>No instances configured. Please check your configuration.</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
