@@ -119,6 +119,8 @@ class Drift:
     replica_state: Item | None
     conflict: bool = False
 
+    def same_as(self, other: "Drift | None") -> bool: ...  # same kind and states, ignores conflict
+
 Status = Literal["ok", "drift", "unreachable", "stale", "rebuilding"]
 
 @dataclass
@@ -241,10 +243,12 @@ class Runner:
     ) -> list[ItemResult]: ...
     async def undo(self, entry_id: int, actor: str) -> ItemResult: ...
     async def run_forever(self) -> None: ...  # check at start, then every interval
+    async def wait_for_gravity(self) -> None: ...  # tests: wait for background gravity runs
 ```
 
 ## main.py
 
 ```python
-def create_app(cfg: AppConfig | None = None, runner: Runner | None = None) -> FastAPI
+def create_app(cfg: AppConfig | None = None, runner: Runner | None = None,
+               start_scheduler: bool = True) -> FastAPI   # tests pass start_scheduler=False
 ```
