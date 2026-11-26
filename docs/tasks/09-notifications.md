@@ -4,7 +4,7 @@
 Send a notification only when an Instance's state **changes**, never on every Check. Delivery goes through Apprise. See INTERFACES.md → notify.py.
 
 ## Files
-- `src/drift_catcher/notify.py`
+- `src/plumb/notify.py`
 - `tests/unit/test_notify.py`
 - Read only: `config.py`, `history.py` (`InstanceState`), `diff.py`
 
@@ -25,7 +25,7 @@ Send a notification only when an Instance's state **changes**, never on every Ch
 ## `Notifier`
 - `send` defaults to an `apprise.Apprise` object, built once with every URL in `cfg.urls`, calling `notify(title=..., body=...)`.
 - `emit(event, instance, body)` does nothing if `cfg.events.<event>` is false or `cfg.urls` is empty.
-- **Title format:** `"Drift Catcher: <instance> <event in words>"`, for example `"Drift Catcher: pihole2 drift found"`.
+- **Title format:** `"Plumb: <instance> <event in words>"`, for example `"Plumb: pihole2 drift found"`.
 - If `public_url` is set, add a final line `<public_url>/replicas/<instance>` for Drift events, and `<public_url>/` for others.
 - `emit` **never raises**: catch everything, log it, and continue.
 - Add a helper `drift_summary(drift: list[Drift]) -> str`, for example `"3 Drift (2 blocklists, 1 domains)"`. It counts by Setting, in enum order.

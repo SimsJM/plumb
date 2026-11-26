@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "drift-catcher"
+name = "plumb"
 version = "0.1.0"
-description = "Drift catcher"
+description = "Plumb: review-first Drift detection for Pi-hole v6 Instances"
 license = {file = "LICENSE"}
 requires-python = ">=3.12"
 dependencies = [
@@ -20,7 +20,7 @@ dependencies = [
     "itsdangerous",
 ]
 
-[project.dependency-groups]
+[dependency-groups]
 dev = [
     "pytest",
     "pytest-asyncio",
@@ -30,15 +30,21 @@ dev = [
 
 [tool.ruff]
 line-length = 100
+
+[tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "S"]
-per-file-ignores = {"tests/**" = ["S101"]}
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S104", "S105", "S106", "S311"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/drift_catcher"]
+packages = ["src/plumb"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests/unit"]
+markers = ["integration: needs Docker and real Pi-hole containers"]
 
 [project.scripts]
-drift-catcher = "drift_catcher.main:run"
+plumb = "plumb.main:run"

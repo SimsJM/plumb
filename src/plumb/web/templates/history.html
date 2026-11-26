@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}History{% endblock %}
+{% block content %}
+<header class="page-head"><h1 class="page-title">History</h1></header>
+
+{% if undo_result %}
+<p class="notice {{ 'notice-ok' if undo_result.ok else 'notice-error' }}" role="status">
+  {% if undo_result.ok %}{{ undo_result.message }}{% else %}Undo didn't run: {{ undo_result.message }}{% endif %}
+</p>
+{% endif %}
+
+<form method="get" action="/history" class="filters box">
+  <label>Instance
+    <select name="instance">
+      <option value="">All</option>
+      {% for inst in [cfg.primary] + cfg.replicas %}<option value="{{ inst.name }}" {% if f_instance == inst.name %}selected{% endif %}>{{ inst.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Action
+    <select name="action">
+      <option value="">All</option>
+      {% for a in ["revert", "promote", "undo"] %}<option value="{{ a }}" {% if f_action == a %}selected{% endif %}>{{ a|capitalize }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Shared setting
+    <select name="setting">
+      <option value="">All</option>
+      {% for s, label in SETTING_LABELS.items() %}<option value="{{ s.value }}" {% if f_setting == s.value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <button type="submit" class="btn">Filter</button>
+</form>
+
+{% if not entries %}
+<p class="notice">No changes recorded yet.</p>
+{% else %}
+<div class="box table-wrap">
+<table>
+  <thead><tr>
+    <th scope="col">Time (UTC)</th><th scope="col">Actor</th><th scope="col">Action</th>
+    <th scope="col">Instance</th><th scope="col">Shared setting</th><th scope="col">Item</th>
+    <th scope="col">Before → after</th><th scope="col">Result</th><th scope="col"></th>
+  </tr></thead>
+  <tbody>
+    {% for e in entries %}
+    <tr>
+      <td>{{ e.at.strftime("%Y-%m-%d %H:%M:%S") }}</td>
+      <td>{{ e.actor }}</td>
+      <td>{{ e.action|capitalize }}{% if e.undo_of %} <span class="muted">of {{ e.undo_of }}</span>{% endif %}</td>
+      <td>{{ e.instance }}</td>
+      <td>{{ SETTING_LABELS[e.setting] }}</td>
+      <td><code class="identity">{{ identity(e.setting, e.item_key) }}</code></td>
+      <td>
+        {% if e.before is none %}<span class="missing">Missing</span>{% else %}{{ describe(e.before)|map(attribute=1)|join(", ") }}{% endif %}
+        →
+        {% if e.after is none %}<span class="missing">Removed</span>{% else %}{{ describe(e.after)|map(attribute=1)|join(", ") }}{% endif %}
+      </td>
+      <td>{% if e.ok %}<span class="badge badge-in-step">Done</span>{% else %}<span class="badge badge-conflict">Failed</span> {{ e.error }}{% endif %}</td>
+      <td>
+        {% if e.ok %}
+        <form method="post" action="/history/{{ e.id }}/undo">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="btn btn-small" data-confirm="Undo this change on {{ e.instance }}?">Undo</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% set qs = "instance=" ~ f_instance ~ "&action=" ~ f_action ~ "&setting=" ~ f_setting %}
+<nav class="pager" aria-label="Pages">
+  {% if page > 1 %}<a href="/history?{{ qs }}&page={{ page - 1 }}">Previous</a>{% endif %}
+  <span>Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a href="/history?{{ qs }}&page={{ page + 1 }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

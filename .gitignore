@@ -5,3 +5,5 @@ __pycache__/
 config.yml
 !config.example.yml
 .DS_Store
+.pytest_cache/
+.ruff_cache/

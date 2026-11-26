@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% from "_badge.html" import status_badge with context %}
+{% block title %}{{ replica }}{% endblock %}
+{% block content %}
+<header class="page-head">
+  <h1 class="page-title">{{ replica }} {{ status_badge(status) }}</h1>
+  <form method="post" action="/check">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn">Run a Check now</button>
+  </form>
+</header>
+
+{% if error %}<p class="notice notice-error" role="alert">{{ error }}</p>{% endif %}
+{% if results %}
+<section class="box results" aria-label="Results">
+  <h2 class="box-title">{{ "Revert" if action == "revert" else "Promote" }} results</h2>
+  <ul>
+    {% for r in results %}
+    <li class="{{ 'ok' if r.ok else 'fail' }}">
+      <span class="badge {{ 'badge-in-step' if r.ok else 'badge-conflict' }}">{{ "Done" if r.ok else "Failed" }}</span>
+      <code class="identity">{{ identity(r.setting, r.key) }}</code> {{ r.message }}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if not latest %}
+<p class="notice">No Check has run yet.</p>
+{% elif status == "unreachable" %}
+<p class="notice notice-error" role="alert">{{ replica }} didn't answer. Check that its API is reachable, then run the Check again.</p>
+{% elif not has_drift %}
+<p class="notice notice-ok">{{ replica }} is in step with the Primary.</p>
+{% else %}
+<form method="post" action="/replicas/{{ replica }}/apply" class="drift-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {% if status == "stale" %}<p class="notice">These results are from the last good Check, because {{ cfg.primary.name }} didn't answer.</p>{% endif %}
+  {% for setting, entries in grouped.items() %}
+  <fieldset class="box">
+    <legend class="box-title">{{ SETTING_LABELS[setting] }} <span class="muted">({{ entries|length }})</span></legend>
+    <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col"><label><input type="checkbox" class="select-all" aria-label="Select all {{ SETTING_LABELS[setting] }}"> All</label></th>
+          <th scope="col">Item</th>
+          <th scope="col" class="col-primary">Primary · {{ cfg.primary.name }}</th>
+          <th scope="col">{{ replica }}</th>
+          <th scope="col">State</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in entries %}
+        {% set changed = changed_fields(d) %}
+        {% set cid = "i-" ~ loop.index ~ "-" ~ setting.value %}
+        <tr>
+          <td><input type="checkbox" name="item" id="{{ cid }}" value="{{ selection_value(d) }}" {% if d.conflict %}data-conflict="1"{% endif %}></td>
+          <td><label for="{{ cid }}"><code class="identity">{{ identity(d.setting, d.key) }}</code></label></td>
+          <td class="col-primary">
+            {% if d.primary_state is none %}<span class="missing">Missing</span>
+            {% else %}{% for name, text in describe(d.primary_state) %}<span class="field">{{ text }}</span>{% endfor %}{% endif %}
+          </td>
+          <td class="{% if d.kind != 'extra' %}cell-drift{% endif %}">
+            {% if d.replica_state is none %}<span class="missing">Missing</span>
+            {% else %}{% for name, text in describe(d.replica_state) %}{% if name in changed %}<mark class="field">{{ text }}</mark>{% else %}<span class="field">{{ text }}</span>{% endif %}{% endfor %}{% endif %}
+          </td>
+          <td>
+            {% if d.conflict %}<span class="badge badge-conflict">Conflict</span> <span class="muted">revert only</span>
+            {% else %}<span class="badge badge-drift">{{ KIND_LABELS[d.kind] }}</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </fieldset>
+  {% endfor %}
+  <div class="actions">
+    <button type="submit" name="action" value="revert" class="btn btn-primary"
+            data-confirm="Revert the selected Items on {{ replica }} to match the Primary?">Revert {{ replica }}</button>
+    <button type="submit" name="action" value="promote" class="btn promote"
+            title="Writes the selected Items from {{ replica }} to the Primary"
+            data-confirm="Write the selected Items from {{ replica }} to the Primary, {{ cfg.primary.name }}?">Promote to Primary</button>
+    <span class="muted promote-help" hidden>Promote is off because a Conflict is selected: the Replicas disagree, so Revert instead.</span>
+  </div>
+</form>
+<script>
+  (function () {
+    function sync(form) {
+      var conflict = form.querySelector('input[name="item"][data-conflict]:checked') !== null;
+      var btn = form.querySelector('.promote');
+      btn.disabled = conflict;
+      form.querySelector('.promote-help').hidden = !conflict;
+    }
+    document.querySelectorAll('.drift-form').forEach(function (form) {
+      form.addEventListener('change', function (e) {
+        if (e.target.classList.contains('select-all')) {
+          e.target.closest('fieldset').querySelectorAll('input[name="item"]').forEach(function (c) {
+            c.checked = e.target.checked;
+          });
+        }
+        sync(form);
+      });
+      sync(form);
+    });
+  })();
+</script>
+{% endif %}
+{% endblock %}

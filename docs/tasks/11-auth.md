@@ -4,15 +4,15 @@
 Built-in login (or none behind a reverse proxy), signed session cookies, and CSRF protection for every POST.
 
 ## Files
-- `src/drift_catcher/auth.py`
-- `src/drift_catcher/main.py` (wire the middleware and dependencies)
+- `src/plumb/auth.py`
+- `src/plumb/main.py` (wire the middleware and dependencies)
 - `tests/unit/test_auth.py`
 - Read only: `config.py`
 
 ## Rules
 - **Sessions:** use Starlette `SessionMiddleware` with:
   - `secret_key = cfg.secret_key`
-  - `session_cookie="drift_session"`
+  - `session_cookie="plumb_session"`
   - `same_site="strict"`
   - `https_only = cfg.public_url is not None and cfg.public_url.startswith("https://")`
   - `max_age=7 days`

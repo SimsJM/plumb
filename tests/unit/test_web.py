@@ -1,0 +1,237 @@
+import asyncio
+import json
+import re
+
+import pytest
+from fakes import FakePihole, bl, dom, fake_factory, make_config
+from fastapi.testclient import TestClient
+
+from plumb.config import NotificationsConfig
+from plumb.history import HistoryStore
+from plumb.items import Setting
+from plumb.main import create_app
+from plumb.notify import Notifier
+from plumb.runner import Runner
+
+
+def build(tmp_path, auth="none", replicas=("ph2", "ph3")):
+    cfg = make_config(tmp_path, replicas=replicas, auth=auth)
+    fakes = {n: FakePihole(n) for n in ("ph1", *replicas)}
+    runner = Runner(
+        cfg,
+        HistoryStore(tmp_path / "h.db"),
+        Notifier(NotificationsConfig(), None),
+        fake_factory(fakes),
+    )
+    client = TestClient(create_app(cfg, runner=runner, start_scheduler=False))
+    return client, runner, fakes
+
+
+def csrf(client, path="/"):
+    page = client.get(path).text
+    return re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
+
+
+def check(runner):
+    asyncio.run(runner.check())
+
+
+# -- auth --------------------------------------------------------------------------
+
+
+def test_builtin_auth_flow(tmp_path):
+    client, _, _ = build(tmp_path, auth="builtin")
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/login"
+    r = client.get("/", headers={"HX-Request": "true"}, follow_redirects=False)
+    assert r.status_code == 401 and r.headers["HX-Redirect"] == "/login"
+    assert client.get("/login").status_code == 200
+    assert client.post("/login", data={"password": "wrong"}).status_code == 401
+    r = client.post("/login", data={"password": "admin"}, follow_redirects=False)
+    assert r.status_code == 303
+    assert client.get("/").status_code == 200
+    assert client.get("/login", follow_redirects=False).status_code == 303
+
+
+def test_wrong_password_shows_message(tmp_path):
+    client, _, _ = build(tmp_path, auth="builtin")
+    r = client.post("/login", data={"password": "nope"})
+    assert "Wrong password" in r.text
+
+
+def test_csrf_required_on_posts(tmp_path):
+    client, _, _ = build(tmp_path, auth="builtin")
+    client.post("/login", data={"password": "admin"})
+    assert client.post("/check").status_code == 403
+    token = csrf(client)
+    assert client.post("/check", data={"csrf_token": token}).status_code == 200
+    assert client.post("/check", headers={"X-CSRF-Token": token}).status_code == 200
+    assert client.post("/check", headers={"X-CSRF-Token": "forged"}).status_code == 403
+
+
+def test_no_auth_mode(tmp_path):
+    client, _, _ = build(tmp_path)
+    assert client.get("/").status_code == 200
+    assert client.post("/check").status_code == 403
+    assert client.get("/login", follow_redirects=False).status_code == 303
+
+
+def test_healthz_and_static_need_no_auth(tmp_path):
+    client, _, _ = build(tmp_path, auth="builtin")
+    assert client.get("/healthz").json() == {"status": "ok"}
+    assert client.get("/static/style.css").status_code == 200
+
+
+def test_logout_clears_session(tmp_path):
+    client, _, _ = build(tmp_path, auth="builtin")
+    client.post("/login", data={"password": "admin"})
+    client.post("/logout", data={"csrf_token": csrf(client)})
+    assert client.get("/", follow_redirects=False).status_code == 303
+
+
+def test_session_cookie_is_strict_and_httponly(tmp_path):
+    client, _, _ = build(tmp_path, auth="builtin")
+    r = client.post("/login", data={"password": "admin"}, follow_redirects=False)
+    cookie = r.headers["set-cookie"].lower()
+    assert "plumb_session=" in cookie and "httponly" in cookie and "samesite=strict" in cookie
+
+
+# -- dashboard and Drift view ----------------------------------------------------------
+
+
+def test_dashboard_before_and_after_check(tmp_path):
+    client, runner, fakes = build(tmp_path)
+    assert "No Check has run yet" in client.get("/").text
+    fakes["ph1"].put(bl("https://a.example/l.txt"))
+    fakes["ph3"].put(bl("https://a.example/l.txt"))
+    check(runner)
+    page = client.get("/").text
+    for name in ("ph1", "ph2", "ph3"):
+        assert name in page
+    assert "In step" in page and ">Drift<" in page and "1 / 2" in page
+
+
+def test_check_now_returns_instances_fragment(tmp_path):
+    client, _, _ = build(tmp_path)
+    r = client.post(
+        "/check",
+        headers={"X-CSRF-Token": csrf(client), "HX-Request": "true", "HX-Target": "instances"},
+    )
+    assert r.status_code == 200 and r.text.lstrip().startswith('<div id="instances">')
+
+
+def test_drift_view_groups_and_marks_conflicts(tmp_path):
+    client, runner, fakes = build(tmp_path)
+    fakes["ph2"].put(dom("x.com"), bl("https://a.example/l.txt"))
+    fakes["ph3"].put(dom("x.com", comment="other"))
+    check(runner)
+    page = client.get("/replicas/ph2").text
+    assert "Blocklists" in page and "Domain rules" in page
+    assert "Conflict" in page and "revert only" in page
+    assert 'data-conflict="1"' in page
+    assert "Revert ph2" in page and "Promote to Primary" in page
+    assert "Extra" in page
+
+
+def test_in_step_replica(tmp_path):
+    client, runner, _ = build(tmp_path)
+    check(runner)
+    assert "ph2 is in step with the Primary" in client.get("/replicas/ph2").text
+
+
+def test_unknown_replica_404(tmp_path):
+    client, _, _ = build(tmp_path)
+    assert client.get("/replicas/nope").status_code == 404
+    assert client.get("/replicas/ph1").status_code == 404
+
+
+def test_revert_via_form(tmp_path):
+    client, runner, fakes = build(tmp_path)
+    fakes["ph1"].put(dom("x.com"))
+    check(runner)
+    value = f"domains|{json.dumps(['x.com', 'deny', 'exact'])}"
+    r = client.post(
+        "/replicas/ph2/apply",
+        data={"csrf_token": csrf(client), "action": "revert", "item": [value]},
+    )
+    assert r.status_code == 200
+    assert "Reverted ph2" in r.text
+    assert fakes["ph2"].get(Setting.DOMAINS, ("x.com", "deny", "exact")) is not None
+    assert "ph2 is in step" in r.text
+
+
+def test_promote_conflict_rejected_by_server(tmp_path):
+    client, runner, fakes = build(tmp_path)
+    fakes["ph2"].put(dom("x.com"))
+    fakes["ph3"].put(dom("x.com", comment="other"))
+    check(runner)
+    value = f"domains|{json.dumps(['x.com', 'deny', 'exact'])}"
+    r = client.post("/replicas/ph2/promote", data={"csrf_token": csrf(client), "item": [value]})
+    assert "Conflict: revert only" in r.text
+    assert fakes["ph1"].get(Setting.DOMAINS, ("x.com", "deny", "exact")) is None
+
+
+def test_empty_and_bad_selection(tmp_path):
+    client, runner, _ = build(tmp_path)
+    check(runner)
+    token = csrf(client)
+    r = client.post("/replicas/ph2/revert", data={"csrf_token": token})
+    assert r.status_code == 400 and "Nothing selected" in r.text
+    r = client.post("/replicas/ph2/revert", data={"csrf_token": token, "item": ["garbage"]})
+    assert r.status_code == 400
+    assert (
+        client.post("/replicas/ph2/delete-everything", data={"csrf_token": token}).status_code
+        == 404
+    )
+
+
+# -- History ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def with_history(tmp_path):
+    client, runner, fakes = build(tmp_path)
+    fakes["ph1"].put(dom("x.com"), bl("https://a.example/l.txt"))
+    check(runner)
+    sel = [
+        (Setting.DOMAINS, ("x.com", "deny", "exact")),
+        (Setting.BLOCKLISTS, ("https://a.example/l.txt", "block")),
+    ]
+    asyncio.run(runner.apply("revert", "ph2", sel, "anonymous"))
+    return client, runner, fakes
+
+
+def test_history_lists_and_filters(with_history):
+    client, _, _ = with_history
+    page = client.get("/history").text
+    assert page.count('class="btn btn-small"') == 2
+    assert "x.com" in page and "a.example" in page
+    filtered = client.get("/history?setting=domains").text
+    assert "x.com" in filtered and "a.example" not in filtered
+    assert "No changes recorded yet" in client.get("/history?instance=ph3").text
+    assert "Page 1 of 1" in page
+
+
+def test_undo_from_history(with_history):
+    client, _, fakes = with_history
+    entry_id = int(
+        re.search(r"/history/(\d+)/undo", client.get("/history?setting=domains").text).group(1)
+    )
+    r = client.post(f"/history/{entry_id}/undo", data={"csrf_token": csrf(client, "/history")})
+    assert r.status_code == 200 and "Undone on ph2" in r.text
+    assert fakes["ph2"].get(Setting.DOMAINS, ("x.com", "deny", "exact")) is None
+    r = client.post(f"/history/{entry_id}/undo", data={"csrf_token": csrf(client, "/history")})
+    assert "changed since; review the current Drift instead" in r.text
+    assert client.post(f"/history/{entry_id}/undo").status_code == 403
+
+
+def test_history_pagination_keeps_filters(tmp_path):
+    client, runner, fakes = build(tmp_path, replicas=("ph2",))
+    fakes["ph1"].put(*(dom(f"d{i}.com") for i in range(55)))
+    check(runner)
+    sel = [(Setting.DOMAINS, (f"d{i}.com", "deny", "exact")) for i in range(55)]
+    asyncio.run(runner.apply("revert", "ph2", sel, "anonymous"))
+    page = client.get("/history?setting=domains").text
+    assert "Page 1 of 2" in page
+    assert "setting=domains&amp;page=2" in page or "setting=domains&page=2" in page
+    assert "Page 2 of 2" in client.get("/history?setting=domains&page=2").text

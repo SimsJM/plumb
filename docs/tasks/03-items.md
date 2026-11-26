@@ -4,7 +4,7 @@
 Turn raw Pi-hole API data into normalised `Item`s that can be compared across Instances (see INTERFACES.md → items.py). Pure functions only, with no network.
 
 ## Files
-- `src/drift_catcher/items.py`
+- `src/plumb/items.py`
 - `tests/unit/test_items.py`
 - `tests/unit/fixtures/` (JSON samples of raw API data you write by hand)
 

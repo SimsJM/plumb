@@ -1,4 +1,5 @@
-import drift_catcher
+import plumb
+
 
 def test_version():
-    assert drift_catcher.__version__ == "0.1.0"
+    assert plumb.__version__ == "0.1.0"

@@ -1,0 +1,36 @@
+{% from "_badge.html" import status_badge, role_badge with context %}
+<div id="instances">
+  <section class="tiles" aria-label="Summary">
+    <div class="tile tile-in-step"><b>{{ in_step }} / {{ cfg.replicas|length }}</b><span>Replicas in step</span></div>
+    <div class="tile tile-drift"><b>{{ drift_total }}</b><span>{{ "Drift" if drift_total == 1 else "Drifts" }}</span></div>
+    <div class="tile tile-conflict"><b>{{ conflict_total }}</b><span>{{ "Conflict" if conflict_total == 1 else "Conflicts" }}</span></div>
+    <div class="tile tile-check"><b>{{ latest.at.strftime("%H:%M") if latest else "—" }}</b><span>Last Check{% if latest %} (UTC){% endif %}</span></div>
+  </section>
+
+  {% if not latest %}
+  <p class="notice">No Check has run yet.</p>
+  {% elif not latest.primary_reachable %}
+  <p class="notice notice-error" role="alert">{{ cfg.primary.name }} didn't answer, so the Check was skipped. Check that its API is reachable, then run the Check again. Replica results below are from the last good Check.</p>
+  {% endif %}
+
+  <section class="cards" aria-label="Instances">
+    {% for inst in [cfg.primary] + cfg.replicas %}
+    {% set is_primary = loop.first %}
+    {% set status = statuses.get(inst.name) %}
+    <article class="box card {% if is_primary %}card-primary{% endif %}">
+      <header class="card-head">
+        <h2 class="box-title">{{ inst.name }}</h2>
+        {{ role_badge(is_primary) }}
+      </header>
+      <p class="card-status">{{ status_badge(status) }}
+        {% if not is_primary and status in ("drift", "ok", "rebuilding", "stale") %}
+        <span class="muted">{{ drift.get(inst.name, [])|length }} Drift</span>
+        {% endif %}
+      </p>
+      <p class="muted"><code class="identity">{{ inst.url }}</code></p>
+      <p class="muted">Last Check: {{ latest.at.strftime("%Y-%m-%d %H:%M UTC") if latest else "never" }}</p>
+      {% if not is_primary %}<p><a href="/replicas/{{ inst.name }}">Review {{ inst.name }}</a></p>{% endif %}
+    </article>
+    {% endfor %}
+  </section>
+</div>

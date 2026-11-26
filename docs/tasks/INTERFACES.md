@@ -2,7 +2,7 @@
 
 These are the contracts between modules. Implement them exactly as written. Private helpers are up to you.
 
-Package: `src/drift_catcher/`.
+Package: `src/plumb/`.
 
 ## config.py
 
@@ -30,21 +30,21 @@ class NotificationsConfig(BaseModel):
 
 class AppConfig(BaseModel):
     check_interval_seconds: int = 300
-    bind: str = "127.0.0.1"               # env DRIFT_BIND overrides
+    bind: str = "127.0.0.1"               # env PLUMB_BIND overrides
     port: int = 8080
     public_url: str | None = None
     auth: Literal["builtin", "none"] = "builtin"
-    database: Path = Path("/data/drift-catcher.db")
+    database: Path = Path("/data/plumb.db")
     primary: InstanceConfig
     replicas: list[InstanceConfig]        # at least 1
     notifications: NotificationsConfig = NotificationsConfig()
-    secret_key: SecretStr                 # env DRIFT_SECRET_KEY
-    admin_password: SecretStr | None      # env DRIFT_ADMIN_PASSWORD
+    secret_key: SecretStr                 # env PLUMB_SECRET_KEY
+    admin_password: SecretStr | None      # env PLUMB_ADMIN_PASSWORD
 
     def instance(self, name: str) -> InstanceConfig: ...   # KeyError if unknown
 
 def load_config(path: Path | None = None, env: Mapping[str, str] = os.environ) -> AppConfig
-    # path defaults to env DRIFT_CONFIG, else /config/config.yml. Raises ConfigError.
+    # path defaults to env PLUMB_CONFIG, else /config/config.yml. Raises ConfigError.
 def startup_warnings(cfg: AppConfig) -> list[str]
 ```
 
@@ -78,19 +78,23 @@ def item_from_json(data: str | None) -> Item | None
 ## pihole.py
 
 ```python
-class InstanceUnreachable(Exception): ...   # connection error, timeout, 5xx
-class PiholeError(Exception): ...           # 4xx or unexpected response
+class InstanceUnreachable(Exception): ...  # connection error, timeout, 5xx
+
+
+class PiholeError(Exception): ...  # 4xx or unexpected response
+
 
 class PiholeClient:
     def __init__(self, cfg: InstanceConfig, transport: httpx.AsyncBaseTransport | None = None): ...
-    async def __aenter__(self) -> "PiholeClient": ...   # logs in
-    async def __aexit__(self, *exc) -> None: ...         # ALWAYS logs out
+    async def __aenter__(self) -> "PiholeClient": ...  # logs in
+    async def __aexit__(self, *exc) -> None: ...  # ALWAYS logs out
     async def snapshot(self) -> Snapshot: ...
-    async def group_ids(self) -> dict[str, int]: ...     # name -> id on THIS instance
+    async def group_ids(self) -> dict[str, int]: ...  # name -> id on THIS instance
     async def create(self, item: Item) -> None: ...
     async def update(self, item: Item) -> None: ...
     async def delete(self, item: Item) -> None: ...
-    async def run_gravity(self, timeout: float = 600) -> None: ...   # raises PiholeError on failure
+    async def run_gravity(self, timeout: float = 600) -> None: ...  # raises PiholeError on failure
+
 
 ClientFactory = Callable[[InstanceConfig], PiholeClient]
 ```
@@ -136,9 +140,9 @@ def fingerprint(drift: list[Drift]) -> str          # stable hash; "" for no Dri
 class HistoryEntry:
     id: int | None
     at: datetime
-    actor: str                     # "admin" or "anonymous"
+    actor: str  # "admin" or "anonymous"
     action: Literal["revert", "promote", "undo"]
-    instance: str                  # Instance written to
+    instance: str  # Instance written to
     setting: Setting
     item_key: Key
     before: Item | None
@@ -147,6 +151,7 @@ class HistoryEntry:
     ok: bool
     error: str | None
 
+
 @dataclass
 class InstanceState:
     name: str
@@ -154,14 +159,27 @@ class InstanceState:
     drift_fingerprint: str
     last_check_at: datetime | None
 
+
 class HistoryStore:
-    def __init__(self, path: Path): ...             # creates tables if missing
+    def __init__(self, path: Path): ...  # creates tables if missing
     def record(self, entry: HistoryEntry) -> int: ...
     def get(self, entry_id: int) -> HistoryEntry | None: ...
-    def list(self, *, instance: str | None = None, action: str | None = None,
-             setting: Setting | None = None, limit: int = 50, offset: int = 0) -> list[HistoryEntry]: ...
-    def count(self, *, instance: str | None = None, action: str | None = None,
-              setting: Setting | None = None) -> int: ...
+    def list(
+        self,
+        *,
+        instance: str | None = None,
+        action: str | None = None,
+        setting: Setting | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[HistoryEntry]: ...
+    def count(
+        self,
+        *,
+        instance: str | None = None,
+        action: str | None = None,
+        setting: Setting | None = None,
+    ) -> int: ...
     def get_state(self, name: str) -> InstanceState | None: ...
     def set_state(self, state: InstanceState) -> None: ...
 ```
@@ -206,14 +224,23 @@ class Notifier:
 
 ```python
 class Runner:
-    def __init__(self, cfg: AppConfig, history: HistoryStore, notifier: Notifier,
-                 client_factory: ClientFactory = PiholeClient): ...
+    def __init__(
+        self,
+        cfg: AppConfig,
+        history: HistoryStore,
+        notifier: Notifier,
+        client_factory: ClientFactory = PiholeClient,
+    ): ...
+
     latest: CheckResult | None
-    rebuilding: set[str]                       # Instances currently running gravity
+    rebuilding: set[str]  # Instances currently running gravity
+
     async def check(self) -> CheckResult: ...  # under the global lock
-    async def apply(self, action, replica: str, selected: Selection, actor: str) -> list[ItemResult]: ...
+    async def apply(
+        self, action, replica: str, selected: Selection, actor: str
+    ) -> list[ItemResult]: ...
     async def undo(self, entry_id: int, actor: str) -> ItemResult: ...
-    async def run_forever(self) -> None: ... # check at start, then every interval
+    async def run_forever(self) -> None: ...  # check at start, then every interval
 ```
 
 ## main.py

@@ -4,10 +4,10 @@
 Tie the modules together: scheduled Checks, Apply and Undo under one lock, gravity runs in the background, persisted state and notifications. Then start the FastAPI app with the Runner. See INTERFACES.md → runner.py and main.py.
 
 ## Files
-- `src/drift_catcher/runner.py`
-- `src/drift_catcher/main.py`
+- `src/plumb/runner.py`
+- `src/plumb/main.py`
 - `tests/unit/test_runner.py`
-- Read only: every other module in `src/drift_catcher/`, plus `tests/fakes.py`
+- Read only: every other module in `src/plumb/`, plus `tests/fakes.py`
 
 ## Runner
 - **Lock:** one `asyncio.Lock`. `check`, `apply` and `undo` each take it for their whole run.

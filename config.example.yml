@@ -1,0 +1,33 @@
+# Plumb config. Secrets never go here: each password_env names an environment variable.
+check_interval_seconds: 300
+bind: 127.0.0.1            # in Docker, PLUMB_BIND=0.0.0.0 overrides this
+port: 8080
+public_url: https://plumb.lan   # optional; used for links in notifications
+auth: builtin              # builtin | none (none only behind an authenticating proxy)
+database: /data/plumb.db
+
+primary:
+  name: pihole1
+  url: https://192.168.1.2
+  password_env: PIHOLE1_PASSWORD   # a Pi-hole app password
+  ca_cert: /certs/pihole1.pem      # optional: trust this Pi-hole's self-signed certificate
+
+replicas:
+  - name: pihole2
+    url: https://192.168.1.3
+    password_env: PIHOLE2_PASSWORD
+    verify_tls: false              # explicit opt-out; logged as a warning
+  # - name: pihole3
+  #   url: http://192.168.1.4
+  #   password_env: PIHOLE3_PASSWORD
+  #   allow_insecure_http: true    # needed for any http:// URL
+
+notifications:
+  urls:                            # any Apprise URLs: gotify://, ntfy://, discord://, hassio://
+    - gotify://gotify.lan/TOKEN
+  events:
+    drift_found: true
+    drift_cleared: true
+    instance_unreachable: true
+    instance_recovered: true
+    gravity_failed: true

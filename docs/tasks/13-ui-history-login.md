@@ -4,9 +4,9 @@
 The History page with filters, pagination and Undo, plus the login page.
 
 ## Files
-- `src/drift_catcher/web/routes.py` (add routes)
-- `src/drift_catcher/web/templates/`: `history.html`, `_history_rows.html`, `login.html`
-- `src/drift_catcher/auth.py` (render `login.html` instead of any placeholder)
+- `src/plumb/web/routes.py` (add routes)
+- `src/plumb/web/templates/`: `history.html`, `_history_rows.html`, `login.html`
+- `src/plumb/auth.py` (render `login.html` instead of any placeholder)
 - `tests/unit/test_web_history.py`
 - Read only: `history.py`, `runner.py`, `base.html`
 

@@ -2,7 +2,7 @@
 
 ## Naming
 
-The product is being renamed from Drift Catcher to **Plumb**. Use the terms in `GLOSSARY.md` and avoid the words it lists under _Avoid_.
+The product is called **Plumb** (it was called Drift Catcher). Use the terms in `GLOSSARY.md` and avoid the words it lists under _Avoid_.
 
 ## Design system
 

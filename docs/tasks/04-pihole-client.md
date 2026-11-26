@@ -4,7 +4,7 @@
 An async client for one Instance: session login and logout, reading a `Snapshot`, and writing single Items (see INTERFACES.md → pihole.py).
 
 ## Files
-- `src/drift_catcher/pihole.py`
+- `src/plumb/pihole.py`
 - `tests/unit/test_pihole.py`
 - Read only: `config.py`, `items.py`
 

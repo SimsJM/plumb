@@ -4,10 +4,10 @@
 Server-rendered pages using Jinja2 and htmx: the Dashboard, and a Drift view for each Replica with Revert and Promote.
 
 ## Files
-- `src/drift_catcher/web/routes.py` (an `APIRouter`, included by `main.py`)
-- `src/drift_catcher/web/templates/`: `base.html`, `dashboard.html`, `drift.html`, `_results.html`
-- `src/drift_catcher/web/static/`: `htmx.min.js` (download htmx **2.0.x** and commit the file; **no CDN**), `style.css`
-- `src/drift_catcher/main.py`: mount `/static`, include the router
+- `src/plumb/web/routes.py` (an `APIRouter`, included by `main.py`)
+- `src/plumb/web/templates/`: `base.html`, `dashboard.html`, `drift.html`, `_results.html`
+- `src/plumb/web/static/`: `htmx.min.js` (download htmx **2.0.x** and commit the file; **no CDN**), `style.css`
+- `src/plumb/main.py`: mount `/static`, include the router
 - `tests/unit/test_web.py`
 - Read only: `runner.py`, `diff.py`, `auth.py`
 
@@ -58,4 +58,4 @@ Server-rendered pages using Jinja2 and htmx: the Dashboard, and a Drift view for
 - Every POST without a CSRF token → 403.
 
 ## Done when
-`uv run ruff check . && uv run ruff format --check . && uv run pytest` pass. Also, manually: `uv run drift-catcher` with a real config shows the Dashboard.
+`uv run ruff check . && uv run ruff format --check . && uv run pytest` pass. Also, manually: `uv run plumb` with a real config shows the Dashboard.
