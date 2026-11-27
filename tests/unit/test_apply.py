@@ -5,6 +5,7 @@ from plumb.apply import apply_action
 from plumb.diff import compare, mark_conflicts
 from plumb.history import HistoryStore
 from plumb.items import Setting
+from plumb.pihole import InstanceUnreachable
 
 
 @pytest.fixture
@@ -121,8 +122,41 @@ async def test_unreachable_midway_fails_the_rest(env):
     fakes["ph2"].create = create_then_die
     results, _ = await run(env, "revert")
     assert [r.ok for r in results] == [True, False]
-    assert results[1].message == "ph2 unreachable"
+    assert results[1].message == "ph2 unreachable (ConnectError)"
     assert [e.ok for e in reversed(history.list())] == [True, False]  # the attempted one is kept
+
+
+async def test_timeout_after_the_change_landed_counts_as_done(env):
+    _, fakes, history = env
+    fakes["ph2"].put(dom("x.com"), dom("y.com"))
+    original = fakes["ph2"].delete
+    calls = 0
+
+    async def delete_then_time_out(item):
+        nonlocal calls
+        calls += 1
+        await original(item)
+        if calls == 1:  # the Pi-hole deletes it but the reply never arrives
+            raise InstanceUnreachable("ph2: ReadTimeout")
+
+    fakes["ph2"].delete = delete_then_time_out
+    results, _ = await run(env, "revert")
+    assert all(r.ok for r in results), results
+    assert all(e.ok for e in history.list()) and history.count() == 2
+    assert fakes["ph2"].state[Setting.DOMAINS] == {}
+
+
+async def test_timeout_before_the_change_landed_fails_with_the_reason(env):
+    _, fakes, history = env
+    fakes["ph2"].put(dom("x.com"))
+
+    async def time_out(item):
+        raise InstanceUnreachable("ph2: ReadTimeout")
+
+    fakes["ph2"].delete = time_out
+    results, _ = await run(env, "revert")
+    assert not results[0].ok and results[0].message == "ph2 unreachable (ReadTimeout)"
+    assert history.list()[0].error == "ph2 unreachable (ReadTimeout)"
 
 
 async def test_unreachable_at_start_fails_everything(env):

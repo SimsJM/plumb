@@ -70,6 +70,14 @@ async def _execute(client: PiholeClient, w: _Write) -> None:
         await client.update(w.desired)
 
 
+async def _landed(client: PiholeClient, w: _Write) -> bool:
+    """Whether the Item is now as desired: a timeout can come after the Pi-hole made the change."""
+    try:
+        return (await client.snapshot())[w.setting].get(w.key) == w.desired
+    except (InstanceUnreachable, PiholeError):
+        return False
+
+
 async def _run_writes(
     writes: list[_Write],
     client: PiholeClient,
@@ -97,8 +105,10 @@ async def _run_writes(
         error: str | None = None
         try:
             await _execute(client, w)
-        except InstanceUnreachable:
-            error = unreachable = f"{target} unreachable"
+        except InstanceUnreachable as err:
+            if not await _landed(client, w):
+                reason = str(err).removeprefix(f"{target}: ")
+                error = unreachable = f"{target} unreachable ({reason})"
         except PiholeError as err:
             error = str(err)
         if error is None and w.setting is Setting.GROUPS:
