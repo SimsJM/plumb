@@ -20,3 +20,26 @@
 ## Later
 
 - Settings page in the UI
+
+## Agents
+
+v0.1 ships an MCP server at `/mcp` (bearer token, writes opt-in). Agents can run a Check,
+read Drift and History, and Revert, Promote and Undo. Everything they do is recorded in
+History with actor `agent`.
+
+Next, for a long-running agent (for example a Hermes agent) that looks after the
+Pi-holes:
+
+- **Blocklist health tools:** report each blocklist's status, last update, domain count and
+  download errors. Pi-hole already returns these on `/api/lists`; Plumb currently drops them.
+- **Edit the Primary:** let an agent add, disable or remove a blocklist **on the Primary**.
+  That's new scope: today Plumb only resolves Drift, it never originates edits. The change
+  then shows up as Drift on every Replica, so the usual review and Revert flow spreads it.
+  Gate it behind its own opt-in (`mcp.allow_primary_edits`), separate from `allow_writes`.
+- **Find updated blocklists:** compare the Primary's blocklists with curated sources
+  (for example the Hagezi and OISD release feeds), and suggest additions or replacements.
+  Make it suggest-only by default, so a person approves before anything is written.
+- **Scheduled agent runs:** an agent that calls `run_check` daily, Reverts plain Drift on its
+  own, and only asks a person about Conflicts and Promotes.
+- **Scoped tokens:** a read-only token and a write token, so a reporting agent can't change DNS.
+

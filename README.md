@@ -68,6 +68,7 @@ All settings live in `config.yml`. Secrets live only in environment variables.
 | `database` | `/data/plumb.db` | SQLite file holding History and Instance state. |
 | `primary`, `replicas[]` | | Each takes `name`, `url`, `password_env`, plus optional `ca_cert`, `verify_tls` and `allow_insecure_http`. |
 | `notifications.urls` | `[]` | Apprise URLs. |
+| `mcp.allow_writes` | `false` | Lets agents Revert, Promote and Undo through `/mcp`. |
 | `notifications.events.*` | all `true` | Switches for `drift_found`, `drift_cleared`, `instance_unreachable`, `instance_recovered` and `gravity_failed`. |
 
 | Environment variable | |
@@ -76,6 +77,7 @@ All settings live in `config.yml`. Secrets live only in environment variables.
 | `PLUMB_ADMIN_PASSWORD` | Required when `auth: builtin`. |
 | `PLUMB_CONFIG` | The config path (default `/config/config.yml`). |
 | `PLUMB_BIND` | Overrides `bind`. |
+| `PLUMB_MCP_TOKEN` | Optional. Turns on `/mcp` for agents. |
 | *each `password_env`* | That Instance's Pi-hole app password. |
 
 ## Notifications
@@ -89,11 +91,29 @@ notifications:
     - hassio://homeassistant.lan/LONG_LIVED_TOKEN   # Home Assistant
 ```
 
+## Agents (MCP)
+
+Plumb includes an [MCP](https://modelcontextprotocol.io) server, so an AI agent can look after your Pi-holes. It's served at `/mcp` on the same port, over streamable HTTP, and shares the UI's lock, History and notifications.
+
+- **Switch it on** by setting `PLUMB_MCP_TOKEN` (at least 24 characters). Without it, `/mcp` doesn't exist.
+- **Read tools are always available:** `get_status`, `run_check`, `list_drift` and `list_history`.
+- **Write tools appear only with `mcp.allow_writes: true`:** `revert`, `promote` and `undo`. Agents follow the same rules as the UI: a Conflict can't be promoted, and anything that changed since the last Check is skipped. Every change is recorded in History with actor `agent`, so you can Undo it in the UI.
+
+Connect Claude Code:
+
+```bash
+claude mcp add --transport http plumb http://plumb.lan:8080/mcp \
+  --header "Authorization: Bearer $PLUMB_MCP_TOKEN"
+```
+
+Any other MCP client, a Hermes agent included, needs the same two things: the URL `http://<plumb>:8080/mcp` and the header `Authorization: Bearer <token>`. Clients that only speak stdio can bridge with `npx mcp-remote http://<plumb>:8080/mcp --header "Authorization: Bearer <token>"`.
+
 ## Security notes
 
 - Plumb holds app passwords with write access to your DNS. Treat access to it as access to your Pi-holes.
 - Plumb listens on localhost by default. `auth: none` is only safe behind an authenticating proxy.
 - Every POST needs a CSRF token, and the session cookie is `HttpOnly` and `SameSite=Strict`.
+- The MCP token grants the same power as the admin password when `allow_writes` is on. Keep it in `.env`, and serve Plumb over HTTPS (through your proxy) if agents reach it across the network.
 - Plain `http://` to a Pi-hole needs `allow_insecure_http: true`, because the app password would otherwise cross your network unencrypted.
 
 ## Development

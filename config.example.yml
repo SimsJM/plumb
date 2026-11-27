@@ -31,3 +31,6 @@ notifications:
     instance_unreachable: true
     instance_recovered: true
     gravity_failed: true
+
+mcp:                               # the MCP server is on when PLUMB_MCP_TOKEN is set
+  allow_writes: false              # true lets agents Revert, Promote and Undo

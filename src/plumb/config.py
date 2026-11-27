@@ -45,6 +45,12 @@ class NotificationsConfig(BaseModel):
     events: NotificationEvents = NotificationEvents()
 
 
+class McpConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    allow_writes: bool = False  # Revert, Promote and Undo tools for agents
+
+
 class AppConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -57,8 +63,10 @@ class AppConfig(BaseModel):
     primary: InstanceConfig
     replicas: list[InstanceConfig]
     notifications: NotificationsConfig = NotificationsConfig()
+    mcp: McpConfig = McpConfig()
     secret_key: SecretStr
     admin_password: SecretStr | None = None
+    mcp_token: SecretStr | None = None  # /mcp is off unless this is set
 
     @property
     def instances(self) -> list[InstanceConfig]:
@@ -128,6 +136,10 @@ def load_config(path: Path | None = None, env: Mapping[str, str] = os.environ) -
     data["secret_key"] = env["PLUMB_SECRET_KEY"]
     if env.get("PLUMB_ADMIN_PASSWORD"):
         data["admin_password"] = env["PLUMB_ADMIN_PASSWORD"]
+    if env.get("PLUMB_MCP_TOKEN"):
+        if len(env["PLUMB_MCP_TOKEN"]) < 24:
+            raise ConfigError("PLUMB_MCP_TOKEN: must be at least 24 characters")
+        data["mcp_token"] = env["PLUMB_MCP_TOKEN"]
     if env.get("PLUMB_BIND"):
         data["bind"] = env["PLUMB_BIND"]
     if data.get("auth", "builtin") == "builtin" and not data.get("admin_password"):
@@ -153,6 +165,10 @@ def startup_warnings(cfg: AppConfig) -> list[str]:
             warnings.append(f"{inst.name}: TLS certificate checking is off (verify_tls: false)")
         if inst.allow_insecure_http:
             warnings.append(f"{inst.name}: uses plain http://, so its app password is unencrypted")
+    if cfg.mcp_token and cfg.mcp.allow_writes:
+        warnings.append("MCP writes are on: agents with the token can Revert, Promote and Undo")
+    if cfg.mcp.allow_writes and not cfg.mcp_token:
+        warnings.append("mcp.allow_writes is set but PLUMB_MCP_TOKEN isn't, so /mcp is off")
     if cfg.bind != "127.0.0.1":
         warnings.append(f"listening on {cfg.bind}, not only localhost")
     return warnings

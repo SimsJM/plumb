@@ -57,6 +57,20 @@ class CheckResult:
     drift: dict[str, list[Drift]]
 
 
+def drift_id(setting: Setting, key: Key) -> str:
+    """Stable text id for one Item's Drift, used by the UI's checkboxes and the MCP tools."""
+    return f"{setting.value}|{json.dumps(list(key))}"
+
+
+def parse_drift_id(value: str) -> tuple[Setting, Key]:
+    """Inverse of drift_id. Raises ValueError on anything malformed."""
+    setting, _, key = value.partition("|")
+    parsed = json.loads(key) if key else None
+    if not isinstance(parsed, list) or not all(isinstance(k, str) for k in parsed):
+        raise ValueError(f"not a Drift id: {value!r}")
+    return Setting(setting), tuple(parsed)
+
+
 def compare(primary: Snapshot, replica_name: str, replica: Snapshot) -> list[Drift]:
     out: list[Drift] = []
     for setting in Setting:

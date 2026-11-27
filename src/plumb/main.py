@@ -13,6 +13,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.routing import Route
 
 from .auth import (
     SESSION_COOKIE,
@@ -40,10 +41,21 @@ def create_app(
         history = HistoryStore(cfg.database)
         runner = Runner(cfg, history, Notifier(cfg.notifications, cfg.public_url))
 
+    mcp = None
+    mcp_app = None
+    if cfg.mcp_token:
+        from .mcp_server import build_mcp, mcp_asgi_app
+
+        mcp = build_mcp(cfg, runner)
+        mcp_app = mcp_asgi_app(mcp, cfg.mcp_token.get_secret_value())
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         task = asyncio.create_task(runner.run_forever()) if start_scheduler else None
-        yield
+        async with contextlib.AsyncExitStack() as stack:
+            if mcp is not None:
+                await stack.enter_async_context(mcp.session_manager.run())
+            yield
         if task:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -73,6 +85,9 @@ def create_app(
     @app.get("/healthz")
     async def healthz():
         return {"status": "ok"}
+
+    if mcp_app is not None:
+        app.router.routes.append(Route("/mcp", endpoint=mcp_app, methods=["GET", "POST", "DELETE"]))
 
     from .web.routes import router
 

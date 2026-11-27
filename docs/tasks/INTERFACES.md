@@ -246,6 +246,15 @@ class Runner:
     async def wait_for_gravity(self) -> None: ...  # tests: wait for background gravity runs
 ```
 
+## mcp_server.py
+
+```python
+def build_mcp(cfg: AppConfig, runner: Runner) -> MCPServer   # tools; write tools only if cfg.mcp.allow_writes
+def mcp_asgi_app(mcp: MCPServer, token: str) -> ASGIApp      # stateless streamable HTTP behind a bearer check
+```
+
+`create_app` mounts it at `/mcp` only when `cfg.mcp_token` is set.
+
 ## main.py
 
 ```python

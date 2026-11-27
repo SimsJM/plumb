@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 from pathlib import Path
 
@@ -11,8 +10,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from ..auth import check_password, csrf_token, current_actor, verify_csrf
-from ..diff import DRIFT_KIND_LABELS, Drift
-from ..items import SETTING_LABELS, Item, Setting
+from ..diff import DRIFT_KIND_LABELS, Drift, drift_id, parse_drift_id
+from ..items import SETTING_LABELS, Item, Setting, identity
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -27,18 +26,6 @@ STATUS_WORDS = {
 }
 STATUS_CLASS = {"ok": "in-step", "drift": "drift"}
 PAGE_SIZE = 50
-
-
-def identity(setting: Setting, key: tuple) -> str:
-    match setting:
-        case Setting.BLOCKLISTS:
-            return f"{key[0]} · {key[1]}"
-        case Setting.DOMAINS:
-            return f"{key[0]} · {key[1]} {key[2]}"
-        case Setting.LOCAL_DNS:
-            return f"{key[1]} → {key[0]}"
-        case _:
-            return key[0] if key else ""
 
 
 def describe(item: Item | None) -> list[tuple[str, str]]:
@@ -72,7 +59,7 @@ def changed_fields(d: Drift) -> set[str]:
 
 
 def selection_value(d: Drift) -> str:
-    return f"{d.setting.value}|{json.dumps(list(d.key))}"
+    return drift_id(d.setting, d.key)
 
 
 def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
@@ -166,8 +153,7 @@ async def apply_drift(
     selection = []
     for value in form.getlist("item"):
         try:
-            setting, key = str(value).split("|", 1)
-            selection.append((Setting(setting), tuple(json.loads(key))))
+            selection.append(parse_drift_id(str(value)))
         except (ValueError, TypeError):
             raise HTTPException(400, "That selection isn't valid. Reload the page.") from None
     if not selection:

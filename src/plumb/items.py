@@ -39,6 +39,19 @@ SETTING_LABELS = {
 }
 
 
+def identity(setting: Setting, key: Key) -> str:
+    """A short readable name for an Item, for tables and agent output."""
+    match setting:
+        case Setting.BLOCKLISTS:
+            return f"{key[0]} · {key[1]}"
+        case Setting.DOMAINS:
+            return f"{key[0]} · {key[1]} {key[2]}"
+        case Setting.LOCAL_DNS:
+            return f"{key[1]} → {key[0]}"
+        case _:
+            return key[0] if key else ""
+
+
 def empty_snapshot() -> Snapshot:
     return {s: {} for s in Setting}
 
