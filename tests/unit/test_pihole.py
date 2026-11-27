@@ -166,3 +166,11 @@ async def test_pihole_without_password_works_without_sid(api):
     get = next(c.request for c in api.calls if c.request.url.path == "/api/groups")
     assert "X-FTL-SID" not in get.headers
     assert not [c for c in api.calls if c.request.method == "DELETE"]
+
+
+async def test_no_configured_password_sends_empty_and_reports_it(api):
+    api.post("/api/auth").respond(json={"session": {"valid": True, "sid": None}})
+    async with PiholeClient(InstanceConfig(name="ph", url=BASE, password=None)) as ph:
+        assert not ph.has_api_password
+    auth = next(c.request for c in api.calls if c.request.url.path == "/api/auth")
+    assert json.loads(auth.content) == {"password": ""}

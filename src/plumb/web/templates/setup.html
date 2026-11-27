@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Setup{% endblock %}
+{% block content %}
+<div class="page-head"><h1 class="page-title">Setup</h1></div>
+{% if reentering %}
+<p class="notice notice-unreachable">The saved Pi-hole passwords can't be read, because <code>PLUMB_SECRET_KEY</code> has changed. Enter each password again and test each Instance.</p>
+{% else %}
+<p class="muted">Enter the Pi-hole that is your source of truth, and each Pi-hole that should match it. Test each one, then finish Setup.</p>
+{% endif %}
+{% if error %}<p class="notice notice-unreachable" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/setup" class="setup-form" id="setup-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {% for s in sections if s.i == 0 %}{% include "_setup_section.html" %}{% endfor %}
+  <div id="replicas" class="setup-form">
+    {% for s in sections if s.i > 0 %}{% include "_setup_section.html" %}{% endfor %}
+  </div>
+  <div class="setup-buttons">
+    <button type="button" class="btn" hx-get="/setup/section" hx-vals='js:{i: plumbNextIndex()}' hx-target="#replicas" hx-swap="beforeend">Add another Replica</button>
+    <button type="submit" class="btn btn-primary" id="finish" disabled>Finish setup</button>
+    <span class="muted">Every Instance must pass Test connection first.</span>
+  </div>
+</form>
+<script>
+  (function () {
+    var form = document.getElementById('setup-form');
+    var finish = document.getElementById('finish');
+    function sections() { return Array.prototype.slice.call(form.querySelectorAll('fieldset.setup-instance')); }
+    window.plumbNextIndex = function () {
+      return sections().reduce(function (m, f) { return Math.max(m, +f.dataset.i); }, 0) + 1;
+    };
+    function refresh() {
+      var all = sections();
+      finish.disabled = all.length < 2 || !all.every(function (f) { return f.querySelector('[data-passed]'); });
+    }
+    form.addEventListener('input', function (e) {
+      var f = e.target.closest('fieldset.setup-instance');
+      if (!f) return;
+      f.querySelector('.setup-result').innerHTML = '';  // a changed Instance must be tested again
+      var name = f.querySelector('[name^="name-"]');
+      if (e.target.name.indexOf('url-') === 0 && !name.dataset.edited) {
+        try { name.value = new URL(e.target.value).host; } catch (err) { name.value = ''; }
+      }
+      if (e.target === name) name.dataset.edited = '1';
+      refresh();
+    });
+    form.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-remove]');
+      if (btn) { btn.closest('fieldset').remove(); refresh(); }
+    });
+    document.body.addEventListener('htmx:afterSwap', refresh);
+    refresh();
+  })();
+</script>
+{% endblock %}

@@ -15,7 +15,8 @@
 
 - Auto-revert, switched on per Replica
 - History retention period (default: keep everything)
-- Managing Instances in the UI
+- Setup in the UI on first install: enter the Primary and Replicas and test each connection
+- Managing Instances in the UI after Setup
 
 ## Later
 
@@ -41,5 +42,7 @@ Pi-holes:
   Make it suggest-only by default, so a person approves before anything is written.
 - **Scheduled agent runs:** an agent that calls `run_check` daily, Reverts plain Drift on its
   own, and only asks a person about Conflicts and Promotes.
+- **Setup over MCP:** let an agent run Setup (enter Instances and test connections). v0.2 keeps
+  Setup UI-only because it handles Pi-hole passwords and should have a person present.
 - **Scoped tokens:** a read-only token and a write token, so a reporting agent can't change DNS.
 

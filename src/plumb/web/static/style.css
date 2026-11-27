@@ -203,3 +203,16 @@ select, input[type="password"] { font: inherit; color: var(--ink); background: v
   .cards { grid-template-columns: 1fr; }
   .actions { position: static; }  /* a pinned bar would cover most of a phone screen */
 }
+
+/* Setup */
+.setup-form { display: flex; flex-direction: column; gap: var(--space-3); }
+.setup-instance { display: flex; flex-direction: column; gap: var(--space-2); }
+.setup-instance label { display: flex; flex-direction: column; gap: var(--space-1); }
+.setup-instance label.check { display: block; }
+.setup-instance label.check input { margin: 0 var(--space-2) 0 0; vertical-align: middle; }
+.setup-buttons { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.setup-help, .setup-hint, .setup-result p { margin: 0; }
+.setup-result { display: flex; flex-direction: column; gap: var(--space-1); }
+.setup-ok { color: var(--ink); font-weight: 600; }
+input[type="text"], input[type="url"] { font: inherit; color: var(--ink); background: var(--surface-raised);
+  border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 6px var(--space-2); }

@@ -18,6 +18,10 @@ _Avoid_: master, source, leader
 Any Instance other than the Primary, expected to match it.
 _Avoid_: secondary, slave, target, follower
 
+**Setup**:
+Entering the Primary and Replicas that Plumb watches, and proving each one returns data. It's offered only while no Primary is configured, or while the stored Pi-hole passwords can't be read.
+_Avoid_: onboarding, install, wizard
+
 ### What is compared
 
 **Shared setting**:

@@ -46,7 +46,9 @@ class PiholeClient:
     async def __aenter__(self) -> PiholeClient:
         try:
             data = await self._request(
-                "POST", "/api/auth", json={"password": self.cfg.password.get_secret_value()}
+                "POST",
+                "/api/auth",
+                json={"password": pw.get_secret_value() if (pw := self.cfg.password) else ""},
             )
             session = data.get("session") or {}
             if not session.get("valid"):
@@ -71,6 +73,11 @@ class PiholeClient:
         finally:
             self._sid = None
             await self._http.aclose()
+
+    @property
+    def has_api_password(self) -> bool:
+        """After login: False when the Pi-hole let us in without one (valid session, no sid)."""
+        return self._sid is not None
 
     def _headers(self) -> dict[str, str]:
         return {"X-FTL-SID": self._sid} if self._sid else {}

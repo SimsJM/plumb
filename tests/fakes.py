@@ -21,6 +21,7 @@ class FakePihole:
         self.fail_on: set = set()  # Item keys whose writes raise PiholeError
         self.gravity_error: str | None = None
         self.sessions = 0
+        self.has_api_password = True
 
     def put(self, *items: Item) -> None:
         for item in items:

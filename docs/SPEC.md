@@ -65,6 +65,8 @@ plumb/
 
 Configuration is one YAML file (path from `PLUMB_CONFIG`, default `/config/config.yml`). Secrets never go in the YAML. They are referenced by env var name.
 
+The file is optional. When it's missing or empty, or the path is a directory (Docker creates one when a mounted file doesn't exist), every setting takes its default. The Instances can come from the YAML or from **Setup** in the UI (§3.1), never both: if both have Instances, startup fails with a `ConfigError`. `password_env` is optional, and leaving it out means the Pi-hole has no API password.
+
 ```yaml
 check_interval_seconds: 300
 bind: 127.0.0.1          # default; must be set explicitly to listen elsewhere
@@ -101,7 +103,17 @@ notifications:
     gravity_failed: true
 ```
 
-Env vars: `PLUMB_CONFIG`, `PLUMB_SECRET_KEY` (session signing, required), `PLUMB_ADMIN_PASSWORD` (required when `auth: builtin`), plus each `password_env`.
+Env vars: `PLUMB_CONFIG`, `PLUMB_SECRET_KEY` (session signing and Setup password encryption, required), `PLUMB_ADMIN_PASSWORD` (required when `auth: builtin`), plus each `password_env`.
+
+### 3.1 Setup
+
+See `docs/tasks/16-setup.md` and ADR-0002. In short:
+
+- **When it's offered.** Setup runs while no Primary is configured, or while the passwords stored by Setup can't be decrypted (`PLUMB_SECRET_KEY` changed). In the second case, names, URLs and TLS options are pre-filled. Until then, every page redirects to `/setup`, the scheduler runs no Checks, and MCP tools fail with "Plumb isn't set up yet".
+- **Access.** Setup sits behind the normal login (or `auth: none`).
+- **The page.** One page with a Primary section, one or more Replica sections and a single Finish. Each section has a URL, a name (filled in from the URL's host), an optional app password, and the "Don't verify TLS certificate" and "Allow insecure HTTP" checkboxes.
+- **Test connection.** It logs in, reads a full snapshot and shows the Item counts. It never writes. A failure says what failed in words, using the Unreachable notice.
+- **Finish.** It stays disabled until every section passes. The server validates and tests every Instance again (names and URLs must be unique, and at least one Replica is required), and saves nothing unless all of them pass. Then it saves to the `instances` table (Fernet, with the key derived from `PLUMB_SECRET_KEY` by HKDF; null for no password), runs the first Check and redirects to the Dashboard.
 
 **Startup validation:** fail fast, with a clear message that names the field, when:
 - a referenced env var is missing

@@ -18,6 +18,7 @@ dependencies = [
     "pyyaml",
     "apprise",
     "itsdangerous",
+    "cryptography",
     "mcp>=1.10",
 ]
 

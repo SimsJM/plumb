@@ -38,9 +38,31 @@ def test_valid_config_loads(tmp_path):
     assert cfg.bind == "127.0.0.1"
 
 
-def test_missing_file(tmp_path):
-    with pytest.raises(ConfigError, match="does not exist"):
-        load_config(tmp_path / "nope.yml", env=ENV)
+@pytest.mark.parametrize("kind", ["missing", "empty", "directory"])
+def test_no_config_file_means_defaults_and_setup(tmp_path, kind):
+    path = tmp_path / "config.yml"
+    if kind == "empty":
+        path.write_text("")
+    elif kind == "directory":
+        path.mkdir()  # what Docker creates when the mounted file doesn't exist
+    cfg = load_config(path, env=ENV)
+    assert cfg.primary is None and cfg.replicas == [] and cfg.instances == []
+    assert cfg.port == 8080
+
+
+def test_replicas_without_primary(tmp_path):
+    data = base()
+    del data["primary"]
+    with pytest.raises(ConfigError, match="primary: is required"):
+        load(tmp_path, data)
+
+
+def test_password_env_is_optional(tmp_path):
+    data = base()
+    del data["replicas"][0]["password_env"]  # a Pi-hole with no API password
+    cfg = load(tmp_path, data)
+    assert cfg.replicas[0].password is None
+    assert cfg.primary.password.get_secret_value() == "pw1"
 
 
 def test_invalid_yaml(tmp_path):

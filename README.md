@@ -19,17 +19,21 @@ Plumb watches two or more Pi-hole v6 Instances. One is the **Primary**, the sour
 
 ```bash
 git clone <this repo> plumb && cd plumb
-cp config.example.yml config.yml        # list your Instances
-cp .env.example .env                    # passwords and the secret key
+cp .env.example .env                    # the secret key and admin password
 cp docker-compose.example.yml docker-compose.yml
+mkdir -p config                         # optional: config/config.yml for other settings
 docker compose up -d --build
 ```
 
-Open <http://127.0.0.1:8080> and log in with `PLUMB_ADMIN_PASSWORD`.
+Open <http://127.0.0.1:8080> and log in with `PLUMB_ADMIN_PASSWORD`. On first start Plumb opens **Setup**: enter the Primary and at least one Replica, use **Test connection** on each one, then **Finish setup**. Setup only finishes once every Instance answers, accepts its password and returns its settings. The first Check runs straight away.
+
+Setup saves the Instances in the database, with the Pi-hole passwords encrypted with a key derived from `PLUMB_SECRET_KEY` ([ADR 0002](docs/adr/0002-instances-stored-in-database.md)). If you change `PLUMB_SECRET_KEY`, Plumb can't read them any more and opens Setup again with everything except the passwords filled in.
+
+You can list the Instances in `config.yml` instead (see [Configuration](#configuration)). Use one or the other: if both have Instances, Plumb won't start.
 
 ## Pi-hole setup
 
-1. On **each** Pi-hole, open **Settings → Web interface / API**, switch to **Expert** mode, and create an **app password**. Put it in `.env` under the name that config's `password_env` uses.
+1. On **each** Pi-hole, open **Settings → Web interface / API**, switch to **Expert** mode, and create an **app password**. Enter it in Setup, or put it in `.env` under the name that config's `password_env` uses. A Pi-hole with no password set works too: leave the password blank (or leave out `password_env`), and Plumb warns that anyone on your network can change it.
 2. If writing Local DNS or CNAME records fails with a permissions error, turn on `webserver.api.app_sudo` on that Pi-hole (Settings → All settings → Webserver and API). App passwords can only change Pi-hole's config when this is on.
 3. **HTTPS:** Pi-hole serves a self-signed certificate. To trust it, copy it out of the Pi-hole (`/etc/pihole/tls.pem`, the certificate part) into `./certs/` and set `ca_cert: /certs/<name>.pem`. Setting `verify_tls: false` also works, but it's logged as a warning.
 
@@ -57,7 +61,7 @@ If a Proxmox upgrade ever breaks Docker inside LXC, the same compose file works 
 
 ## Configuration
 
-All settings live in `config.yml`. Secrets live only in environment variables.
+All settings live in `config.yml`, which is optional: without it, every setting takes its default and the Instances come from Setup. Secrets live only in environment variables, or encrypted in the database for Instances entered in Setup.
 
 | Key | Default | What it does |
 |---|---|---|
@@ -66,14 +70,14 @@ All settings live in `config.yml`. Secrets live only in environment variables.
 | `public_url` | none | Used for links in notifications. Making it `https://` also marks the session cookie as Secure. |
 | `auth` | `builtin` | `builtin` means Plumb's own login. `none` is only for use behind an authenticating reverse proxy, and logs a warning. |
 | `database` | `/data/plumb.db` | SQLite file holding History and Instance state. |
-| `primary`, `replicas[]` | | Each takes `name`, `url`, `password_env`, plus optional `ca_cert`, `verify_tls` and `allow_insecure_http`. |
+| `primary`, `replicas[]` | from Setup | Each takes `name` and `url`, plus optional `password_env` (leave it out for a Pi-hole with no password), `ca_cert`, `verify_tls` and `allow_insecure_http`. Leave both out to use Setup instead. |
 | `notifications.urls` | `[]` | Apprise URLs. |
 | `mcp.allow_writes` | `false` | Lets agents Revert, Promote and Undo through `/mcp`. |
 | `notifications.events.*` | all `true` | Switches for `drift_found`, `drift_cleared`, `instance_unreachable`, `instance_recovered` and `gravity_failed`. |
 
 | Environment variable | |
 |---|---|
-| `PLUMB_SECRET_KEY` | Required. Signs session cookies. |
+| `PLUMB_SECRET_KEY` | Required. Signs session cookies and encrypts the Pi-hole passwords entered in Setup. |
 | `PLUMB_ADMIN_PASSWORD` | Required when `auth: builtin`. |
 | `PLUMB_CONFIG` | The config path (default `/config/config.yml`). |
 | `PLUMB_BIND` | Overrides `bind`. |

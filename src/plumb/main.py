@@ -11,7 +11,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
@@ -28,6 +28,7 @@ from .config import AppConfig, ConfigError, load_config, startup_warnings
 from .history import HistoryStore
 from .notify import Notifier
 from .runner import Runner
+from .setup import InstanceStore, attach_stored_instances
 
 log = logging.getLogger("plumb")
 STATIC = Path(__file__).parent / "web" / "static"
@@ -37,6 +38,8 @@ def create_app(
     cfg: AppConfig | None = None, runner: Runner | None = None, start_scheduler: bool = True
 ) -> FastAPI:
     cfg = cfg or load_config()
+    store = InstanceStore(cfg.database, cfg.secret_key.get_secret_value())
+    setup_prefill = attach_stored_instances(cfg, store)
     for warning in startup_warnings(cfg):
         log.warning(warning)
     if runner is None:
@@ -67,6 +70,8 @@ def create_app(
     app.state.cfg = cfg
     app.state.runner = runner
     app.state.history = runner.history
+    app.state.instance_store = store
+    app.state.setup_prefill = setup_prefill  # Instances whose passwords must be entered again
     app.add_middleware(
         SessionMiddleware,
         secret_key=cfg.secret_key.get_secret_value(),
@@ -75,6 +80,23 @@ def create_app(
         https_only=bool(cfg.public_url and cfg.public_url.startswith("https://")),
         max_age=SESSION_MAX_AGE,
     )
+
+    @app.middleware("http")
+    async def _setup_gate(request: Request, call_next):
+        # Until Setup is finished, every page leads to it; afterwards Setup leads home.
+        path = request.url.path
+        if path.startswith(("/static/", "/mcp")) or path in ("/login", "/logout", "/healthz"):
+            return await call_next(request)
+        on_setup = path == "/setup" or path.startswith("/setup/")
+        if cfg.primary is None and not on_setup:
+            target = "/setup"
+        elif cfg.primary is not None and on_setup:
+            target = "/"
+        else:
+            return await call_next(request)
+        if request.headers.get("HX-Request"):
+            return Response(status_code=200, headers={"HX-Redirect": target})
+        return RedirectResponse(target, status_code=303)
 
     @app.exception_handler(LoginRequired)
     async def _login(request: Request, exc: LoginRequired):
@@ -128,7 +150,8 @@ def run() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per Pi-hole request is noise
     try:
         cfg = load_config()
+        app = create_app(cfg)
     except ConfigError as err:
         print(f"Plumb can't start: {err}", file=sys.stderr)
         sys.exit(2)
-    uvicorn.run(create_app(cfg), host=cfg.bind, port=cfg.port, proxy_headers=True)
+    uvicorn.run(app, host=cfg.bind, port=cfg.port, proxy_headers=True)
