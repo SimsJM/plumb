@@ -155,3 +155,14 @@ async def test_gravity_success_and_failure(api):
     async with PiholeClient(CFG) as ph:
         with pytest.raises(PiholeError):
             await ph.run_gravity()
+
+
+async def test_pihole_without_password_works_without_sid(api):
+    api.post("/api/auth").respond(
+        json={"session": {"valid": True, "sid": None, "message": "no password set"}}
+    )
+    async with PiholeClient(CFG) as ph:
+        await ph.group_ids()
+    get = next(c.request for c in api.calls if c.request.url.path == "/api/groups")
+    assert "X-FTL-SID" not in get.headers
+    assert not [c for c in api.calls if c.request.method == "DELETE"]

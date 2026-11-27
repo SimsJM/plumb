@@ -49,9 +49,14 @@ class PiholeClient:
                 "POST", "/api/auth", json={"password": self.cfg.password.get_secret_value()}
             )
             session = data.get("session") or {}
-            if not session.get("valid") or not session.get("sid"):
+            if not session.get("valid"):
                 raise PiholeError(f"{self.name}: authentication failed")
-            self._sid = session["sid"]
+            # A Pi-hole with no password set answers valid with no sid: no header is needed.
+            self._sid = session.get("sid")
+            if self._sid is None:
+                log.warning(
+                    "%s has no API password set; anyone on the network can change it", self.name
+                )
             return self
         except BaseException:
             await self._http.aclose()
