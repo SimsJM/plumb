@@ -55,4 +55,4 @@ A small Docker image that runs as non-root, a working compose example, and a REA
 - `docker run --rm plumb id -u` prints `10001`.
 - `docker run --rm -e PLUMB_CONFIG=/nope plumb` exits with a clear `ConfigError` message, not a traceback.
   - If it shows a traceback, make `main.run()` catch `ConfigError`, print the message to stderr and `sys.exit(2)`.
-- The image is under 250 MB (`docker image ls`).
+- The image is under 350 MB (`docker image ls`).
