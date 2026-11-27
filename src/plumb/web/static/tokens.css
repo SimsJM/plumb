@@ -42,6 +42,7 @@
   --primary-soft: #e3eff7;
   --on-fill: #ffffff;
   --raspberry: #96060c;
+  --bob-on-sidebar: #e0565c;
   --in-step: #00a65a;
   --in-step-ink: #00753f;
   --in-step-soft: #dff3e8;
@@ -52,6 +53,8 @@
   --conflict: #dd4b39;
   --conflict-ink: #b03a2b;
   --conflict-soft: #fbe4e1;
+  --unreachable-ink: #5a55a3;
+  --unreachable-soft: #ecebf6;
   --checking: #00c0ef;
   --shadow-box: 0 1px 1px #0000001a;
   --focus-ring: 0 0 0 2px #ecf0f5, 0 0 0 4px #2e6f96;
@@ -71,6 +74,7 @@
     --primary-soft: #1c3442;
     --on-fill: #ffffff;
     --raspberry: #e0565c;
+    --bob-on-sidebar: #e0565c;
     --in-step: #00a65a;
     --in-step-ink: #4cc38a;
     --in-step-soft: #173226;
@@ -81,6 +85,8 @@
     --conflict: #dd4b39;
     --conflict-ink: #f08575;
     --conflict-soft: #3d211d;
+    --unreachable-ink: #b3afe8;
+    --unreachable-soft: #29273f;
     --checking: #00c0ef;
     --shadow-box: 0 1px 2px #00000066;
     --focus-ring: 0 0 0 2px #1e2327, 0 0 0 4px #7ab8dc;

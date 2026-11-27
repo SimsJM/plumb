@@ -1,13 +1,10 @@
 {% extends "base.html" %}
 {% block title %}History{% endblock %}
+{% from "_undo.html" import undo_form, undo_notice with context %}
 {% block content %}
 <header class="page-head"><h1 class="page-title">History</h1></header>
 
-{% if undo_result %}
-<p class="notice {{ 'notice-ok' if undo_result.ok else 'notice-error' }}" role="status">
-  {% if undo_result.ok %}{{ undo_result.message }}{% else %}Undo didn't run: {{ undo_result.message }}{% endif %}
-</p>
-{% endif %}
+{% if undo_result %}{{ undo_notice(undo_result, undo_instance) }}{% endif %}
 
 <form method="get" action="/history" class="filters box">
   <label>Instance
@@ -31,11 +28,13 @@
   <button type="submit" class="btn">Filter</button>
 </form>
 
-{% if not entries %}
+{% if not entries and filtered %}
+<p class="notice">No History matches these filters. <a href="/history">Clear filters</a></p>
+{% elif not entries %}
 <p class="notice">No changes recorded yet.</p>
 {% else %}
 <div class="box table-wrap">
-<table>
+<table class="table-wide">
   <thead><tr>
     <th scope="col">Time (UTC)</th><th scope="col">Actor</th><th scope="col">Action</th>
     <th scope="col">Instance</th><th scope="col">Shared setting</th><th scope="col">Item</th>
@@ -43,10 +42,10 @@
   </tr></thead>
   <tbody>
     {% for e in entries %}
-    <tr>
+    <tr id="entry-{{ e.id }}">
       <td>{{ e.at.strftime("%Y-%m-%d %H:%M:%S") }}</td>
       <td>{{ e.actor }}</td>
-      <td>{{ e.action|capitalize }}{% if e.undo_of %} <span class="muted">of {{ e.undo_of }}</span>{% endif %}</td>
+      <td>{{ e.action|capitalize }}{% if e.undo_of %} <span class="muted">of the <a href="#entry-{{ e.undo_of }}">{{ undone_at[e.undo_of].strftime("%H:%M:%S") if e.undo_of in undone_at else "earlier" }} change</a></span>{% endif %}</td>
       <td>{{ e.instance }}</td>
       <td>{{ SETTING_LABELS[e.setting] }}</td>
       <td><code class="identity">{{ identity(e.setting, e.item_key) }}</code></td>
@@ -57,11 +56,8 @@
       </td>
       <td>{% if e.ok %}<span class="badge badge-in-step">Done</span>{% else %}<span class="badge badge-conflict">Failed</span> {{ e.error }}{% endif %}</td>
       <td>
-        {% if e.ok %}
-        <form method="post" action="/history/{{ e.id }}/undo">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <button type="submit" class="btn btn-small" data-confirm="Undo this change on {{ e.instance }}?">Undo</button>
-        </form>
+        {% if e.ok and e.id in superseded %}<span class="muted">Superseded</span>
+        {% elif e.ok %}{{ undo_form(e) }}
         {% endif %}
       </td>
     </tr>

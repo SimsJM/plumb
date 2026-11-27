@@ -59,7 +59,7 @@ class InstanceState:
     name: str
     status: Status
     drift_fingerprint: str
-    last_check_at: datetime | None
+    last_check_at: datetime | None  # the last Check this Instance answered
 
 
 def _entry(row: sqlite3.Row) -> HistoryEntry:
@@ -156,6 +156,19 @@ class HistoryStore:
     ) -> int:
         where, args = self._where(instance, action, setting)
         return self._db.execute(f"SELECT COUNT(*) FROM history{where}", args).fetchone()[0]  # noqa: S608
+
+    def superseded(self, ids: list[int]) -> set[int]:
+        """Of these entries, the ones a later successful change to the same Item replaced."""
+        if not ids:
+            return set()
+        marks = ",".join("?" * len(ids))
+        rows = self._db.execute(
+            f"SELECT h.id FROM history h WHERE h.id IN ({marks}) AND EXISTS ("  # noqa: S608
+            " SELECT 1 FROM history l WHERE l.ok = 1 AND l.id > h.id"
+            " AND l.instance = h.instance AND l.setting = h.setting AND l.item_key = h.item_key)",
+            ids,
+        ).fetchall()
+        return {r[0] for r in rows}
 
     def get_state(self, name: str) -> InstanceState | None:
         row = self._db.execute("SELECT * FROM instance_state WHERE name = ?", (name,)).fetchone()

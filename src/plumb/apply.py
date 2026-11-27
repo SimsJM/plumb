@@ -22,6 +22,7 @@ class ItemResult:
     key: Key
     ok: bool
     message: str
+    entry_id: int | None = None  # the History entry this write made, so the UI can offer Undo
 
 
 @dataclass
@@ -105,7 +106,7 @@ async def _run_writes(
                 groups.discard(w.key[0])
             else:
                 groups.add(w.key[0])
-        history.record(
+        entry_id = history.record(
             HistoryEntry(
                 id=None,
                 at=datetime.now(UTC),
@@ -123,7 +124,9 @@ async def _run_writes(
         )
         if error is None and w.setting is Setting.BLOCKLISTS:
             gravity.add(target)
-        results.append(ItemResult(w.setting, w.key, error is None, error or _done(action, target)))
+        results.append(
+            ItemResult(w.setting, w.key, error is None, error or _done(action, target), entry_id)
+        )
     return results, gravity
 
 
@@ -214,7 +217,7 @@ async def undo_entry(
                     entry.setting,
                     entry.item_key,
                     False,
-                    "changed since; review the current Drift instead",
+                    "It changed after this History entry. Review the current Drift instead.",
                 ), set()
             write = _Write(
                 entry.setting, entry.item_key, _op(current, entry.before), current, entry.before

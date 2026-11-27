@@ -5,14 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Plumb{% endblock %} · Plumb</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/fonts.css">
   <link rel="stylesheet" href="/static/tokens.css">
   <link rel="stylesheet" href="/static/style.css">
+  <!-- swap error pages in too, so a refused action shows its message instead of nothing -->
+  <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}'>
   <script src="/static/htmx.min.js" defer></script>
+  <script src="/static/confirm.js" defer></script>
 </head>
 <body hx-boost="true" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
   <div class="shell">
     <nav class="rail" aria-label="Main">
       <a class="wordmark" href="/">plumb<span class="bob" aria-hidden="true"></span></a>
+      {% if auth == "none" or request.session.get("user") %}
       <ul>
         <li><a href="/" {% if request.url.path == "/" %}aria-current="page"{% endif %}>Dashboard</a></li>
         {% for r in cfg.replicas %}
@@ -20,6 +25,7 @@
         {% endfor %}
         <li><a href="/history" {% if request.url.path == "/history" %}aria-current="page"{% endif %}>History</a></li>
       </ul>
+      {% endif %}
       {% if auth == "builtin" and request.session.get("user") %}
       <form method="post" action="/logout" class="logout">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -31,12 +37,5 @@
       {% block content %}{% endblock %}
     </main>
   </div>
-  <script>
-    // Ask before any button with data-confirm submits; works with or without htmx.
-    document.addEventListener('click', function (e) {
-      var btn = e.target.closest('[data-confirm]');
-      if (btn && !window.confirm(btn.dataset.confirm)) { e.preventDefault(); e.stopPropagation(); }
-    }, true);
-  </script>
 </body>
 </html>

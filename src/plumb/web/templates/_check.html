@@ -1,0 +1,10 @@
+{# Run a Check: disabled with a progress bar while it runs, since an unreachable Instance can take a while. #}
+{% macro check_form(primary=False) -%}
+<form method="post" action="/check" class="check-form" hx-disabled-elt="find button"
+      {% if primary %}hx-post="/check" hx-target="#instances" hx-swap="outerHTML" hx-select="#instances"
+      hx-on::before-request="document.getElementById('instances').setAttribute('aria-busy', 'true')"{% endif %}>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button type="submit" class="btn{% if primary %} btn-primary{% endif %}"><span class="idle">Run a Check now</span><span class="busy">Checking…</span></button>
+  <span class="check-progress" aria-hidden="true"></span>
+</form>
+{%- endmacro %}

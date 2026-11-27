@@ -1,12 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Dashboard{% endblock %}
+{% from "_check.html" import check_form with context %}
 {% block content %}
 <header class="page-head">
   <h1 class="page-title">Dashboard</h1>
-  <form method="post" action="/check" hx-post="/check" hx-target="#instances" hx-swap="outerHTML" hx-select="#instances">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button type="submit" class="btn btn-primary">Run a Check now</button>
-  </form>
+  {{ check_form(primary=True) }}
 </header>
 {% include "_instances.html" %}
 {% endblock %}

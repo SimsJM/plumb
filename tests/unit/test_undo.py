@@ -65,7 +65,7 @@ async def test_guard_refuses_when_changed_since(env):
     fakes["ph2"].put(dom("x.com", comment="edited later"))
     calls_before = len(fakes["ph2"].calls)
     result, _ = await undo(env, entry_id)
-    assert not result.ok and result.message == "changed since; review the current Drift instead"
+    assert not result.ok and result.message.startswith("It changed after this History entry")
     assert not [
         c for c in fakes["ph2"].calls[calls_before:] if c[0] in ("create", "update", "delete")
     ]

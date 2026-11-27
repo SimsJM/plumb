@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import math
+import secrets
 from pathlib import Path
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from ..auth import check_password, csrf_token, current_actor, verify_csrf
-from ..diff import DRIFT_KIND_LABELS, Drift, drift_id, parse_drift_id
+from ..diff import DRIFT_KIND_LABELS, Drift, DriftKind, drift_id, parse_drift_id
 from ..items import SETTING_LABELS, Item, Setting, identity
 
 router = APIRouter()
@@ -24,8 +26,13 @@ STATUS_WORDS = {
     "rebuilding": "Rebuilding",
     None: "Not checked",
 }
-STATUS_CLASS = {"ok": "in-step", "drift": "drift"}
+STATUS_CLASS = {"ok": "in-step", "drift": "drift", "unreachable": "unreachable"}
+STATUS_HELP = {
+    "stale": "Results are from the last good Check, because the Primary didn't answer.",
+    "rebuilding": "Rebuilding its blocklists after a change.",
+}
 PAGE_SIZE = 50
+FIELD_ORDER = ("enabled", "groups", "comment", "target", "ttl")
 
 
 def describe(item: Item | None) -> list[tuple[str, str]]:
@@ -33,7 +40,7 @@ def describe(item: Item | None) -> list[tuple[str, str]]:
     if item is None:
         return []
     out = []
-    order = ("enabled", "groups", "comment", "target", "ttl")
+    order = FIELD_ORDER
     fields = sorted(item.fields.items(), key=lambda kv: order.index(kv[0]) if kv[0] in order else 9)
     for name, value in fields:
         if name == "enabled":
@@ -58,6 +65,40 @@ def changed_fields(d: Drift) -> set[str]:
     return {k for k in p.keys() | r.keys() if p.get(k) != r.get(k)}
 
 
+def _field(item: Item | None, name: str) -> str:
+    value = item.fields.get(name) if item else None
+    if name == "enabled":
+        return "enabled" if value else "disabled"
+    if name == "groups":
+        return ", ".join(value or []) or "none"
+    return "empty" if value in (None, "") else str(value)
+
+
+def write_plan(d: Drift, action: str, primary: str) -> dict[str, str]:
+    """The write that Revert or Promote will make for one Drift, shown in the review step."""
+    target = d.replica if action == "revert" else primary
+    kind = d.kind
+    now, then = d.replica_state, d.primary_state
+    if action == "promote":  # the Primary becomes the Replica, so missing and extra swap
+        swap = {DriftKind.MISSING: DriftKind.EXTRA, DriftKind.EXTRA: DriftKind.MISSING}
+        kind = swap.get(kind, kind)
+        now, then = then, now
+    item = identity(d.setting, d.key)
+    if kind is DriftKind.MISSING:
+        return {"verb": "Add", "item": item, "rest": f"to {target}"}
+    if kind is DriftKind.EXTRA:
+        return {"verb": "Delete", "item": item, "rest": f"from {target}"}
+    rank = {f: i for i, f in enumerate(FIELD_ORDER)}
+    order = sorted(changed_fields(d), key=lambda f: rank.get(f, len(rank)))
+    changes = "; ".join(f"{f}: {_field(now, f)} → {_field(then, f)}" for f in order)
+    return {"verb": "Change", "item": item, "rest": f"on {target}: {changes}"}
+
+
+def state_text(item: Item | None) -> str:
+    """An Item's state in one line, for the Undo confirmation."""
+    return ", ".join(text for _, text in describe(item)) if item else "not there"
+
+
 def selection_value(d: Drift) -> str:
     return drift_id(d.setting, d.key)
 
@@ -73,16 +114,47 @@ def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLRe
             "auth": cfg.auth,
             "STATUS_WORDS": STATUS_WORDS,
             "STATUS_CLASS": STATUS_CLASS,
+            "STATUS_HELP": STATUS_HELP,
             "SETTING_LABELS": SETTING_LABELS,
             "KIND_LABELS": DRIFT_KIND_LABELS,
             "identity": identity,
             "describe": describe,
             "changed_fields": changed_fields,
             "selection_value": selection_value,
+            "write_plan": write_plan,
+            "state_text": state_text,
             **ctx,
         },
         status_code=status_code,
     )
+
+
+def error_page(request: Request, status: int, heading: str, message: str) -> HTMLResponse:
+    return render(request, "error.html", status_code=status, heading=heading, message=message)
+
+
+def _set_flash(request: Request, path: str, **payload) -> None:
+    """Keep an action's results for the page it redirects to (post, redirect, get)."""
+    # shortcut: in memory, so a restart between the POST and the GET drops the results
+    flashes = getattr(request.app.state, "flashes", None)
+    if flashes is None:
+        flashes = request.app.state.flashes = {}
+    token = secrets.token_urlsafe(12)
+    flashes[token] = {"path": path, **payload}
+    while len(flashes) > 100:
+        flashes.pop(next(iter(flashes)))
+    request.session["flash"] = token
+
+
+def _pop_flash(request: Request) -> dict:
+    flashes = getattr(request.app.state, "flashes", {})
+    token = request.session.get("flash")
+    if not token or flashes.get(token, {}).get("path") != request.url.path:
+        return {}
+    request.session.pop("flash")
+    payload = dict(flashes.pop(token))
+    payload.pop("path")
+    return payload
 
 
 def _dashboard_ctx(request: Request) -> dict:
@@ -91,13 +163,28 @@ def _dashboard_ctx(request: Request) -> dict:
     statuses = latest.statuses if latest else {}
     drift = latest.drift if latest else {}
     conflicts = {(d.setting, d.key) for ds in drift.values() for d in ds if d.conflict}
+    names = [r.name for r in cfg.replicas]
+    unreachable = [n for n in names if statuses.get(n) == "unreachable"]
+    history = request.app.state.history
+    answered = {
+        n: s.last_check_at
+        for n in [cfg.primary.name, *names]
+        if statuses.get(n) == "unreachable" and (s := history.get_state(n))
+    }
     return {
         "latest": latest,
         "statuses": statuses,
         "drift": drift,
-        "in_step": sum(1 for r in cfg.replicas if statuses.get(r.name) in ("ok",)),
+        "in_step": sum(1 for n in names if statuses.get(n) == "ok"),
+        "unreachable": unreachable,
+        "answered": answered,
         "drift_total": sum(len(ds) for ds in drift.values()),
         "conflict_total": len(conflicts),
+        # where the Drift and Conflicts tiles link: the first Replica that has some
+        "drift_link": next((n for n in names if drift.get(n)), None),
+        "conflict_link": next(
+            (n for n in names if any(d.conflict for d in drift.get(n, []))), None
+        ),
     }
 
 
@@ -135,7 +222,16 @@ def _drift_ctx(request: Request, name: str) -> dict:
 @router.get("/replicas/{name}", response_class=HTMLResponse)
 async def drift_view(request: Request, name: str, actor: str = Depends(current_actor)):
     _replica_or_404(request, name)
-    return render(request, "drift.html", **_drift_ctx(request, name))
+    flash = _pop_flash(request)
+    store = request.app.state.history
+    entries = [store.get(r.entry_id) for r in flash.get("results", []) if r.entry_id]
+    return render(
+        request,
+        "drift.html",
+        **_drift_ctx(request, name),
+        **flash,
+        result_entries={e.id: e for e in entries if e},
+    )
 
 
 @router.post(
@@ -161,13 +257,13 @@ async def apply_drift(
             request,
             "drift.html",
             status_code=400,
-            error="Nothing selected.",
+            error="Nothing selected. Tick the Items to change, then choose Revert or Promote.",
             **_drift_ctx(request, name),
         )
     results = await request.app.state.runner.apply(action, name, selection, actor)
-    return render(
-        request, "drift.html", results=results, action=action, **_drift_ctx(request, name)
-    )
+    path = f"/replicas/{name}"
+    _set_flash(request, path, results=results, action=action)
+    return RedirectResponse(path, status_code=303)
 
 
 @router.get("/history", response_class=HTMLResponse)
@@ -196,6 +292,10 @@ async def history_page(
         f_instance=instance,
         f_action=action,
         f_setting=setting_value.value if setting_value else "",
+        filtered=any(filters.values()),
+        superseded=store.superseded([e.id for e in entries]),
+        undone_at={e.undo_of: o.at for e in entries if e.undo_of and (o := store.get(e.undo_of))},
+        **_pop_flash(request),
     )
 
 
@@ -203,21 +303,15 @@ async def history_page(
     "/history/{entry_id}/undo", response_class=HTMLResponse, dependencies=[Depends(verify_csrf)]
 )
 async def undo(request: Request, entry_id: int, actor: str = Depends(current_actor)):
+    entry = request.app.state.history.get(entry_id)
     result = await request.app.state.runner.undo(entry_id, actor)
-    entries = request.app.state.history.list(limit=PAGE_SIZE)
-    total = request.app.state.history.count()
-    return render(
-        request,
-        "history.html",
-        entries=entries,
-        page=1,
-        pages=max(1, math.ceil(total / PAGE_SIZE)),
-        total=total,
-        f_instance="",
-        f_action="",
-        f_setting="",
-        undo_result=result,
-    )
+    # go back where the Undo was clicked: History, or a Replica's results
+    back = urlparse(request.headers.get("referer") or "").path
+    replicas = {f"/replicas/{r.name}" for r in request.app.state.cfg.replicas}
+    if back not in replicas:
+        back = "/history"
+    _set_flash(request, back, undo_result=result, undo_instance=entry.instance if entry else None)
+    return RedirectResponse(back, status_code=303)
 
 
 @router.get("/login", response_class=HTMLResponse)

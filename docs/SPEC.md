@@ -217,7 +217,7 @@ CREATE TABLE instance_state (
   name             TEXT PRIMARY KEY,
   status           TEXT NOT NULL,     -- ok | drift | unreachable | stale
   drift_fingerprint TEXT,
-  last_check_at    TEXT
+  last_check_at    TEXT               -- the last Check this Instance answered
 );
 ```
 

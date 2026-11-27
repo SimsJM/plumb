@@ -6,7 +6,7 @@ Plumb keeps several Pi-hole Instances showing the same blocking behaviour. A Che
 
 - Name things with the glossary words: Instance, Primary, Replica, Check, Drift, Conflict, Revert, Promote, History, Undo. Never "sync", "master/slave", "diff" or "node".
 - Say what happened and where: "pihole-2 is missing 3 blocklists", not "Mismatch detected".
-- Buttons name the outcome: "Revert pihole-2", "Promote to Primary". The toast repeats it in the past tense: "Reverted pihole-2".
+- Buttons name the outcome and count it: "Revert 2 Items on pihole-2", "Promote 1 Item to pihole-1". Before anything is written, a review step lists each write with its verb ("Delete ads.example.com from pihole-2"). The result repeats it in the past tense: "Reverted pihole-2".
 - Errors say what failed and what to do: "pihole-3 didn't answer. Check that its API is reachable, then run the Check again."
 - No exclamation marks, no emoji, sentence case everywhere except uppercase `label` text.
 
@@ -19,21 +19,23 @@ States come from the Pi-hole dashboard's stat tiles, each with one fixed meaning
 | In step | `in-step` | `in-step-ink` | `in-step-soft` |
 | Drift | `drift` (text `on-drift`) | `drift-ink` | `drift-soft` |
 | Conflict | `conflict` | `conflict-ink` | `conflict-soft` |
+| Unreachable | — | `unreachable-ink` | `unreachable-soft` |
 | Check running | `checking` (bars only) | — | — |
 
 - `primary` (Pi-hole blue) marks the Primary Instance and the top bar. It's a large-area colour only: white on it is 3.7:1. Buttons use `primary-strong`; links use `primary-ink`.
-- `raspberry` is the brand accent. It appears only in the bob of the plumb line and the dot of the wordmark, and never means a state.
-- White text on `in-step` and `conflict` is for 24px+ numbers only (3.2:1 and 4.1:1). Smaller labels use the `-ink` on `-soft` pair.
+- `raspberry` is the brand accent. It appears only in the bob of the plumb line and the dot of the wordmark, and never means a state. On the sidebar rail, which is dark in both themes, the dot uses `bob-on-sidebar`.
+- Unreachable means an Instance didn't answer, so its Drift is unknown. It has its own hue, so it never reads as a quiet grey or as a Conflict.
+- White text on `in-step`, `conflict` and `primary` is for 24px+ numbers only (3.2:1, 4.1:1 and 3.7:1). Smaller labels use the `-ink` on `-soft` pair, or sit off the fill in `ink`.
 - Never use colour alone for a state: always pair it with the word (In step, Drift, Conflict) or a count.
 
 ## Type
 
-Source Sans 3 for everything, Source Code Pro for Item identities (URLs, domains, IPs). `stat` (38px bold) is only for stat-tile numbers. `box-title` heads each Shared setting box. Identities are always `identity` mono so they line up in tables.
+Source Sans 3 for everything, Source Code Pro for Item identities (URLs, domains, IPs). Both are served by Plumb itself from `src/plumb/web/static/fonts/` (OFL), so the UI works offline. `stat` (38px bold) is only for stat-tile numbers. `box-title` heads each Shared setting box. Identities are always `identity` mono so they line up in tables.
 
 ## Layout
 
 - Desktop: `sidebar` rail on the left, `surface` content well, Shared settings as `surface-raised` boxes with `line` borders, `radius-md` and `shadow-box`.
-- The dashboard opens with a row of stat tiles: Replicas in step, Drifts, Conflicts, last Check.
+- The dashboard opens with a row of stat tiles: Replicas in step, Drifts, Conflicts, last Check. An unreachable Instance gets its own notice below them.
 - In a Drift table, the Primary's column is tinted `primary-soft`, and the Replica columns follow in the order set in the config.
 - Spacing is on a 5px base: `space-3` for box padding and gutters, `space-4` between sections.
 

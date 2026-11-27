@@ -10,8 +10,10 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import PlainTextResponse, RedirectResponse
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.routing import Route
 
@@ -80,7 +82,26 @@ def create_app(
 
     @app.exception_handler(CsrfFailed)
     async def _csrf(request: Request, exc: CsrfFailed):
-        return PlainTextResponse("The form expired. Reload the page and try again.", 403)
+        return error_page(request, 403, "The form expired", "Reload the page and try again.")
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_error(request: Request, exc: StarletteHTTPException):
+        if request.url.path.startswith(("/mcp", "/static", "/healthz")):
+            return await http_exception_handler(request, exc)  # machine clients keep JSON
+        if exc.status_code == 404:
+            detail = exc.detail if exc.detail != "Not Found" else "There's no page at this address."
+            response = error_page(request, 404, "Not found", detail)
+        elif exc.status_code == 405:
+            response = error_page(
+                request,
+                405,
+                "Nothing to show here",
+                "This address only takes a form. Go back and use the button on the page.",
+            )
+        else:
+            response = error_page(request, exc.status_code, "That didn't work", str(exc.detail))
+        response.headers.update(exc.headers or {})
+        return response
 
     @app.get("/favicon.ico", include_in_schema=False)
     async def favicon():  # browsers ask for this path before reading the page's <link>
@@ -93,7 +114,7 @@ def create_app(
     if mcp_app is not None:
         app.router.routes.append(Route("/mcp", endpoint=mcp_app, methods=["GET", "POST", "DELETE"]))
 
-    from .web.routes import router
+    from .web.routes import error_page, router
 
     app.include_router(router)
     app.mount("/static", StaticFiles(directory=STATIC), name="static")

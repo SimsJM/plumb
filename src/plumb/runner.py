@@ -100,8 +100,9 @@ class Runner:
         drift: list[Drift] | None = None,
     ) -> None:
         prev = self.history.get_state(name)
-        if fp is None:  # unreachable: keep the last reachable fingerprint as the baseline
+        if fp is None:  # unreachable: keep the last reachable fingerprint and time as the baseline
             fp = prev.drift_fingerprint if prev else ""
+            at = prev.last_check_at if prev else None
         new = InstanceState(name, status, fp, at)
         for event in transitions(prev, new):
             if event in ("drift_found", "drift_cleared"):

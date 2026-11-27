@@ -117,7 +117,7 @@ def test_check_now_returns_instances_fragment(tmp_path):
         "/check",
         headers={"X-CSRF-Token": csrf(client), "HX-Request": "true", "HX-Target": "instances"},
     )
-    assert r.status_code == 200 and r.text.lstrip().startswith('<div id="instances">')
+    assert r.status_code == 200 and r.text.lstrip().startswith('<div id="instances"')
 
 
 def test_drift_view_groups_and_marks_conflicts(tmp_path):
@@ -129,8 +129,43 @@ def test_drift_view_groups_and_marks_conflicts(tmp_path):
     assert "Blocklists" in page and "Domain rules" in page
     assert "Conflict" in page and "revert only" in page
     assert 'data-conflict="1"' in page
-    assert "Revert ph2" in page and "Promote to Primary" in page
+    assert "Revert selected on ph2" in page and "Promote selected to ph1" in page
     assert "Extra" in page
+    assert "data-revert='" in page and "data-promote='" in page
+
+
+def test_write_plan_names_the_real_write(tmp_path):
+    from plumb.diff import Drift, DriftKind
+    from plumb.web.routes import write_plan
+
+    extra = Drift(
+        "ph2",
+        Setting.BLOCKLISTS,
+        ("https://a/l", "block"),
+        DriftKind.EXTRA,
+        None,
+        bl("https://a/l"),
+    )
+    assert write_plan(extra, "revert", "ph1") == {
+        "verb": "Delete",
+        "item": "https://a/l · block",
+        "rest": "from ph2",
+    }
+    assert write_plan(extra, "promote", "ph1")["verb"] == "Add"
+    changed = Drift(
+        "ph2",
+        Setting.BLOCKLISTS,
+        ("https://a/l", "block"),
+        DriftKind.CHANGED,
+        bl("https://a/l", "big"),
+        bl("https://a/l", "", enabled=False),
+    )
+    assert write_plan(changed, "revert", "ph1")["rest"] == (
+        "on ph2: enabled: disabled → enabled; comment: empty → big"
+    )
+    assert write_plan(changed, "promote", "ph1")["rest"] == (
+        "on ph1: enabled: enabled → disabled; comment: big → empty"
+    )
 
 
 def test_in_step_replica(tmp_path):
@@ -141,8 +176,23 @@ def test_in_step_replica(tmp_path):
 
 def test_unknown_replica_404(tmp_path):
     client, _, _ = build(tmp_path)
-    assert client.get("/replicas/nope").status_code == 404
+    r = client.get("/replicas/nope")
+    assert r.status_code == 404 and "no Replica called nope" in r.text
+    assert 'class="rail"' in r.text  # an error page stays inside the app
     assert client.get("/replicas/ph1").status_code == 404
+    r = client.get("/replicas/ph2/apply")
+    assert r.status_code == 405 and "use the button on the page" in r.text
+    assert client.get("/healthz/nope").headers["content-type"].startswith("application/json")
+
+
+def test_unreachable_replica_shows_last_answered(tmp_path):
+    client, runner, fakes = build(tmp_path)
+    check(runner)
+    fakes["ph3"].unreachable = True
+    check(runner)
+    page = client.get("/").text
+    assert "ph3 didn't answer" in page and "last answered" in page
+    assert "badge-unreachable" in page and "1 unreachable" in page
 
 
 def test_revert_via_form(tmp_path):
@@ -153,9 +203,12 @@ def test_revert_via_form(tmp_path):
     r = client.post(
         "/replicas/ph2/apply",
         data={"csrf_token": csrf(client), "action": "revert", "item": [value]},
+        follow_redirects=False,
     )
-    assert r.status_code == 200
-    assert "Reverted ph2" in r.text
+    assert r.status_code == 303 and r.headers["location"] == "/replicas/ph2"
+    r = client.get("/replicas/ph2")
+    assert "Reverted ph2" in r.text and "/undo" in r.text
+    assert "Reverted ph2" not in client.get("/replicas/ph2").text  # shown once
     assert fakes["ph2"].get(Setting.DOMAINS, ("x.com", "deny", "exact")) is not None
     assert "ph2 is in step" in r.text
 
@@ -208,7 +261,7 @@ def test_history_lists_and_filters(with_history):
     assert "x.com" in page and "a.example" in page
     filtered = client.get("/history?setting=domains").text
     assert "x.com" in filtered and "a.example" not in filtered
-    assert "No changes recorded yet" in client.get("/history?instance=ph3").text
+    assert "No History matches these filters" in client.get("/history?instance=ph3").text
     assert "Page 1 of 1" in page
 
 
@@ -217,11 +270,33 @@ def test_undo_from_history(with_history):
     entry_id = int(
         re.search(r"/history/(\d+)/undo", client.get("/history?setting=domains").text).group(1)
     )
-    r = client.post(f"/history/{entry_id}/undo", data={"csrf_token": csrf(client, "/history")})
-    assert r.status_code == 200 and "Undone on ph2" in r.text
+    r = client.post(
+        f"/history/{entry_id}/undo",
+        data={"csrf_token": csrf(client, "/history")},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and r.headers["location"] == "/history"
+    r = client.get("/history")
+    assert "Undone on ph2" in r.text and "x.com · deny exact" in r.text
     assert fakes["ph2"].get(Setting.DOMAINS, ("x.com", "deny", "exact")) is None
     r = client.post(f"/history/{entry_id}/undo", data={"csrf_token": csrf(client, "/history")})
-    assert "changed since; review the current Drift instead" in r.text
+    assert "It changed after this History entry" in r.text
+    assert 'href="/replicas/ph2"' in r.text
+    page = client.get("/history").text
+    assert "Superseded" in page and f'href="#entry-{entry_id}"' in page
+
+
+def test_undo_from_results_returns_to_the_replica(with_history):
+    client, _, _ = with_history
+    entry_id = int(re.search(r"/history/(\d+)/undo", client.get("/history").text).group(1))
+    r = client.post(
+        f"/history/{entry_id}/undo",
+        data={"csrf_token": csrf(client)},
+        headers={"referer": "http://testserver/replicas/ph2"},
+        follow_redirects=False,
+    )
+    assert r.headers["location"] == "/replicas/ph2"
+    assert "Undone on ph2" in client.get("/replicas/ph2").text
     assert client.post(f"/history/{entry_id}/undo").status_code == 403
 
 

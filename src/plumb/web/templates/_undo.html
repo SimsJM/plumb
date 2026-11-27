@@ -1,0 +1,21 @@
+{# One Undo button for History and the Revert/Promote results, so both ask the same question. #}
+{% macro undo_form(e) -%}
+{% set what = e.action|capitalize ~ " of " ~ identity(e.setting, e.item_key) ~ " on " ~ e.instance %}
+<form method="post" action="/history/{{ e.id }}/undo">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button type="submit" class="btn btn-small" data-confirm="Undo the {{ what }}?
+
+Now: {{ state_text(e.after) }}
+After Undo: {{ state_text(e.before) }}">Undo<span class="visually-hidden"> the {{ what }}</span></button>
+</form>
+{%- endmacro %}
+
+{% macro undo_notice(result, instance) -%}
+{% set item = identity(result.setting, result.key) if result.key else "" %}
+<p class="notice {{ 'notice-ok' if result.ok else 'notice-error' }}" role="status">
+  {% if result.ok %}{{ result.message }}{% if item %}: <code class="identity">{{ item }}</code>{% endif %}
+  {% else %}Undo didn't run{% if item %} for <code class="identity">{{ item }}</code>{% endif %}{% if instance %} on {{ instance }}{% endif %}. {{ result.message }}
+  {% if instance in cfg.replicas|map(attribute="name") %}<a href="/replicas/{{ instance }}">Review {{ instance }}'s Drift</a>{% endif %}
+  {% endif %}
+</p>
+{%- endmacro %}

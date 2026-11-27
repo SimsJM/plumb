@@ -1,24 +1,30 @@
 {% extends "base.html" %}
 {% from "_badge.html" import status_badge with context %}
+{% from "_check.html" import check_form with context %}
+{% from "_undo.html" import undo_form, undo_notice with context %}
 {% block title %}{{ replica }}{% endblock %}
 {% block content %}
 <header class="page-head">
   <h1 class="page-title">{{ replica }} {{ status_badge(status) }}</h1>
-  <form method="post" action="/check">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button type="submit" class="btn">Run a Check now</button>
-  </form>
+  {{ check_form() }}
 </header>
+{% if latest %}<p class="muted">Last Check: {{ latest.at.strftime("%Y-%m-%d %H:%M UTC") }}</p>{% endif %}
 
 {% if error %}<p class="notice notice-error" role="alert">{{ error }}</p>{% endif %}
+{% if undo_result %}{{ undo_notice(undo_result, undo_instance) }}{% endif %}
 {% if results %}
-<section class="box results" aria-label="Results">
-  <h2 class="box-title">{{ "Revert" if action == "revert" else "Promote" }} results</h2>
+<section class="box results" role="status" aria-label="Results">
+  <div class="results-head">
+    <h2 class="box-title">{{ "Revert" if action == "revert" else "Promote" }} results</h2>
+    <a href="/history?instance={{ replica if action == 'revert' else cfg.primary.name }}">See in History</a>
+  </div>
   <ul>
     {% for r in results %}
-    <li class="{{ 'ok' if r.ok else 'fail' }}">
+    <li>
       <span class="badge {{ 'badge-in-step' if r.ok else 'badge-conflict' }}">{{ "Done" if r.ok else "Failed" }}</span>
-      <code class="identity">{{ identity(r.setting, r.key) }}</code> {{ r.message }}
+      <code class="identity">{{ identity(r.setting, r.key) }}</code>
+      <span>{{ r.message }}</span>
+      {% if r.ok and r.entry_id in result_entries %}{{ undo_form(result_entries[r.entry_id]) }}{% endif %}
     </li>
     {% endfor %}
   </ul>
@@ -28,16 +34,16 @@
 {% if not latest %}
 <p class="notice">No Check has run yet.</p>
 {% elif status == "unreachable" %}
-<p class="notice notice-error" role="alert">{{ replica }} didn't answer. Check that its API is reachable, then run the Check again.</p>
+<p class="notice notice-unreachable" role="alert">{{ replica }} didn't answer. Check that its API is reachable, then run the Check again.</p>
 {% elif not has_drift %}
 <p class="notice notice-ok">{{ replica }} is in step with the Primary.</p>
 {% else %}
-<form method="post" action="/replicas/{{ replica }}/apply" class="drift-form">
+<form method="post" action="/replicas/{{ replica }}/apply" class="drift-form" hx-disabled-elt="find .review .confirm">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   {% if status == "stale" %}<p class="notice">These results are from the last good Check, because {{ cfg.primary.name }} didn't answer.</p>{% endif %}
   {% for setting, entries in grouped.items() %}
   <fieldset class="box">
-    <legend class="box-title">{{ SETTING_LABELS[setting] }} <span class="muted">({{ entries|length }})</span></legend>
+    <legend class="box-title"><h2 class="box-title">{{ SETTING_LABELS[setting] }} <span class="muted">({{ entries|length }})</span></h2></legend>
     <div class="table-wrap">
     <table>
       <thead>
@@ -54,7 +60,10 @@
         {% set changed = changed_fields(d) %}
         {% set cid = "i-" ~ loop.index ~ "-" ~ setting.value %}
         <tr>
-          <td><input type="checkbox" name="item" id="{{ cid }}" value="{{ selection_value(d) }}" {% if d.conflict %}data-conflict="1"{% endif %}></td>
+          <td><input type="checkbox" name="item" id="{{ cid }}" value="{{ selection_value(d) }}"
+                     data-revert='{{ write_plan(d, "revert", cfg.primary.name)|tojson }}'
+                     data-promote='{{ write_plan(d, "promote", cfg.primary.name)|tojson }}'
+                     {% if d.conflict %}data-conflict="1"{% endif %}></td>
           <td><label for="{{ cid }}"><code class="identity">{{ identity(d.setting, d.key) }}</code></label></td>
           <td class="col-primary">
             {% if d.primary_state is none %}<span class="missing">Missing</span>
@@ -76,21 +85,71 @@
   </fieldset>
   {% endfor %}
   <div class="actions">
-    <button type="submit" name="action" value="revert" class="btn btn-primary"
-            data-confirm="Revert the selected Items on {{ replica }} to match the Primary?">Revert {{ replica }}</button>
-    <button type="submit" name="action" value="promote" class="btn promote"
-            title="Writes the selected Items from {{ replica }} to the Primary"
-            data-confirm="Write the selected Items from {{ replica }} to the Primary, {{ cfg.primary.name }}?">Promote to Primary</button>
-    <span class="muted promote-help" hidden>Promote is off because a Conflict is selected: the Replicas disagree, so Revert instead.</span>
+    {# Without JavaScript these submit straight away; with it, they open the review below first. #}
+    <div class="action-row">
+      <button type="submit" name="action" value="revert" class="btn btn-primary" data-review="revert">Revert selected on {{ replica }}</button>
+      <button type="submit" name="action" value="promote" class="btn" data-review="promote">Promote selected to {{ cfg.primary.name }}</button>
+    </div>
+    <p class="muted">Revert makes {{ replica }} match the Primary. Promote writes {{ replica }}'s version to the Primary, {{ cfg.primary.name }}.</p>
+    <p class="muted promote-help" hidden>Promote is off because a Conflict is selected: the Replicas disagree, so Revert instead.</p>
+    <section class="box review" hidden aria-labelledby="review-title" tabindex="-1">
+      <h2 class="box-title" id="review-title"></h2>
+      <ul></ul>
+      <p class="promote-note" hidden>The other Replicas will show these Items as Drift at the next Check.</p>
+      <div class="action-row">
+        <button type="submit" name="action" class="btn btn-danger confirm"></button>
+        <button type="button" class="btn cancel">Cancel</button>
+      </div>
+    </section>
   </div>
 </form>
 <script>
   (function () {
+    var replica = {{ replica|tojson }}, primary = {{ cfg.primary.name|tojson }};
+    function items(form) { return form.querySelectorAll('input[name="item"]:checked'); }
+    function plural(n) { return n + (n === 1 ? ' Item' : ' Items'); }
     function sync(form) {
+      var n = items(form).length;
       var conflict = form.querySelector('input[name="item"][data-conflict]:checked') !== null;
-      var btn = form.querySelector('.promote');
-      btn.disabled = conflict;
+      var revert = form.querySelector('[data-review="revert"]');
+      var promote = form.querySelector('[data-review="promote"]');
+      revert.disabled = n === 0;
+      promote.disabled = n === 0 || conflict;
+      revert.textContent = n ? 'Revert ' + plural(n) + ' on ' + replica : 'Revert selected on ' + replica;
+      promote.textContent = n ? 'Promote ' + plural(n) + ' to ' + primary : 'Promote selected to ' + primary;
       form.querySelector('.promote-help').hidden = !conflict;
+      hide(form);  // the selection changed, so review again
+    }
+    function hide(form) {
+      form.querySelector('.review').hidden = true;
+      form.querySelector('[data-review="revert"]').classList.add('btn-primary');
+    }
+    function review(form, action) {
+      var box = form.querySelector('.review'), list = box.querySelector('ul');
+      var chosen = items(form);
+      list.replaceChildren();
+      chosen.forEach(function (c) {
+        var w = JSON.parse(c.dataset[action]);
+        var li = document.createElement('li'), verb = document.createElement('strong');
+        var item = document.createElement('code');
+        verb.className = 'verb' + (w.verb === 'Delete' ? ' verb-delete' : '');
+        verb.textContent = w.verb;
+        item.className = 'identity';
+        item.textContent = w.item;
+        li.append(verb, ' ', item, ' ' + w.rest);
+        list.appendChild(li);
+      });
+      var verb = action === 'revert' ? 'Revert' : 'Promote';
+      var where = action === 'revert' ? ' on ' + replica : ' to ' + primary;
+      box.querySelector('h2').textContent = verb + ' will make ' + (chosen.length === 1 ? 'this write' : 'these ' + chosen.length + ' writes') + where;
+      box.querySelector('.promote-note').hidden = action !== 'promote';
+      var confirm = box.querySelector('.confirm');
+      confirm.value = action;
+      confirm.textContent = verb + ' ' + plural(chosen.length) + where;
+      // the opener has done its job; the write is now the strongest button on screen
+      form.querySelector('[data-review="revert"]').classList.remove('btn-primary');
+      box.hidden = false;
+      box.focus();
     }
     document.querySelectorAll('.drift-form').forEach(function (form) {
       form.addEventListener('change', function (e) {
@@ -100,6 +159,20 @@
           });
         }
         sync(form);
+      });
+      form.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-review]');
+        if (btn) { e.preventDefault(); review(form, btn.dataset.review); }
+        if (e.target.closest('.cancel')) {
+          hide(form);
+          form.querySelector('[data-review="revert"]').focus();
+        }
+      });
+      form.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && !form.querySelector('.review').hidden) {
+          hide(form);
+          form.querySelector('[data-review="revert"]').focus();
+        }
       });
       sync(form);
     });
