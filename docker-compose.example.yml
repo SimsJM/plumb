@@ -2,7 +2,7 @@
 # it, Plumb opens Setup in the UI on first start (copy config.example.yml there to use YAML).
 services:
   plumb:
-    image: ghcr.io/OWNER/plumb:latest   # or comment out and use `build: .`
+    image: ghcr.io/simsjm/plumb:latest   # or comment out and use `build: .`
     # build: .
     container_name: plumb
     restart: unless-stopped

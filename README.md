@@ -18,7 +18,7 @@ Plumb watches two or more Pi-hole v6 Instances. One is the **Primary**, the sour
 ## Quick start (Docker)
 
 ```bash
-git clone <this repo> plumb && cd plumb
+git clone https://github.com/SimsJM/plumb.git && cd plumb
 cp .env.example .env                    # the secret key and admin password
 cp docker-compose.example.yml docker-compose.yml
 mkdir -p config                         # optional: config/config.yml for other settings
@@ -53,7 +53,7 @@ Plumb is one small container (about 60 MB of RAM). Run it **off** the Pi-holes, 
    ```bash
    apt update && apt install -y curl git && curl -fsSL https://get.docker.com | sh
    ```
-3. **Run Plumb** with the quick start above. If you publish the image, set `image:` in the compose file to `ghcr.io/<owner>/plumb:latest` and skip `--build`.
+3. **Run Plumb** with the quick start above. If you publish the image, use the `image: ghcr.io/simsjm/plumb:latest` line in the compose file and skip `--build`.
 4. **Reach it from your LAN:** either put it behind your reverse proxy, or change the port mapping to `"8080:8080"` and keep `auth: builtin`. Set `public_url` so notifications link back to it.
 5. **Update:** `git pull && docker compose up -d --build`, or `docker compose pull && docker compose up -d`.
 
