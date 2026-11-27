@@ -235,3 +235,12 @@ def test_history_pagination_keeps_filters(tmp_path):
     assert "Page 1 of 2" in page
     assert "setting=domains&amp;page=2" in page or "setting=domains&page=2" in page
     assert "Page 2 of 2" in client.get("/history?setting=domains&page=2").text
+
+
+def test_favicon(tmp_path):
+    client, _, _ = build(tmp_path)
+    r = client.get("/favicon.ico", follow_redirects=False)
+    assert r.status_code == 301 and r.headers["location"] == "/static/favicon.svg"
+    svg = client.get("/static/favicon.svg")
+    assert svg.status_code == 200 and svg.headers["content-type"].startswith("image/svg+xml")
+    assert 'rel="icon" href="/static/favicon.svg"' in client.get("/").text

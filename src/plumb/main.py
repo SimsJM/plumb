@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.routing import Route
@@ -81,6 +81,10 @@ def create_app(
     @app.exception_handler(CsrfFailed)
     async def _csrf(request: Request, exc: CsrfFailed):
         return PlainTextResponse("The form expired. Reload the page and try again.", 403)
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon():  # browsers ask for this path before reading the page's <link>
+        return RedirectResponse("/static/favicon.svg", status_code=301)
 
     @app.get("/healthz")
     async def healthz():

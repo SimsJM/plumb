@@ -1,4 +1,4 @@
-"""Generate src/plumb/web/static/tokens.css from docs/design-system/tokens.json.
+"""Generate tokens.css and favicon.svg in src/plumb/web/static/ from docs/design-system/tokens.json.
 
 Run after changing tokens.json:  uv run python scripts/build_tokens_css.py
 """
@@ -9,7 +9,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TOKENS = ROOT / "docs" / "design-system" / "tokens.json"
-OUT = ROOT / "src" / "plumb" / "web" / "static" / "tokens.css"
+STATIC = ROOT / "src" / "plumb" / "web" / "static"
+OUT = STATIC / "tokens.css"
+FAVICON = STATIC / "favicon.svg"
 
 
 def render(tokens: dict) -> str:
@@ -38,11 +40,29 @@ def render(tokens: dict) -> str:
     )
 
 
+def favicon(tokens: dict) -> str:
+    """The mark from the cover art: a plumb line with a raspberry bob, on the sidebar block.
+
+    A favicon can't read CSS variables, so the token values are written in. The bob uses the
+    dark-theme raspberry because it sits on the dark sidebar fill.
+    """
+    color = {t["name"]: t["value"] for t in tokens["color"]["tokens"]}
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+        f'<rect width="64" height="64" rx="8" fill="{color["sidebar"]["light"]}"/>'
+        f'<rect x="30" y="0" width="4" height="34" fill="{color["on-sidebar"]["light"]}"/>'
+        f'<circle cx="32" cy="43" r="12" fill="{color["raspberry"]["dark"]}"/>'
+        "</svg>\n"
+    )
+
+
 def main() -> int:
-    css = render(json.loads(TOKENS.read_text()))
+    tokens = json.loads(TOKENS.read_text())
+    outputs = {OUT: render(tokens), FAVICON: favicon(tokens)}
     if "--check" in sys.argv:
-        return 0 if OUT.exists() and OUT.read_text() == css else 1
-    OUT.write_text(css)
+        return 0 if all(p.exists() and p.read_text() == c for p, c in outputs.items()) else 1
+    for path, content in outputs.items():
+        path.write_text(content)
     return 0
 
 
