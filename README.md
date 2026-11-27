@@ -30,7 +30,7 @@ Open <http://127.0.0.1:8080> and log in with `PLUMB_ADMIN_PASSWORD`.
 ## Pi-hole setup
 
 1. On **each** Pi-hole, open **Settings → Web interface / API**, switch to **Expert** mode, and create an **app password**. Put it in `.env` under the name that config's `password_env` uses.
-2. If writing Local DNS or CNAME records fails with a permissions error, turn on `webserver.api.app_sudo` on that Pi-hole (Settings → All settings → Webserver and API). App passwords can only change Pi-hole's config when this is on.
+2. If writing Local DNS or CNAME records fails with a permissions error, turn on `webserver.api.app_sudo` on that Pi-hole (Settings → All settings → Webserver and API). App passwords can only change Pi-hole's config when this is on. Replicas need it so Reverts of these records work. On the Primary it only matters for Promote and Undo. Leave it off there if an agent shares the Primary's app password, so the agent can't change Pi-hole's config.
 3. **HTTPS:** Pi-hole serves a self-signed certificate. To trust it, copy it out of the Pi-hole (`/etc/pihole/tls.pem`, the certificate part) into `./certs/` and set `ca_cert: /certs/<name>.pem`. Setting `verify_tls: false` also works, but it's logged as a warning.
 
 ## Deploying on Proxmox
