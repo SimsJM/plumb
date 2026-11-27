@@ -168,6 +168,14 @@ def test_write_plan_names_the_real_write(tmp_path):
     )
 
 
+def test_results_and_undo_name_the_write(with_history):
+    client, _, _ = with_history
+    page = client.get("/history?setting=domains").text
+    # Undo opens a review of the write it will make, not a browser confirm
+    assert "Undo will make this write on ph2" in page and "data-confirm" not in page
+    assert 'class="verb verb-delete">Delete</strong>' in page and "Undo 1 Item on ph2" in page
+
+
 def test_in_step_replica(tmp_path):
     client, runner, _ = build(tmp_path)
     check(runner)
@@ -207,8 +215,8 @@ def test_revert_via_form(tmp_path):
     )
     assert r.status_code == 303 and r.headers["location"] == "/replicas/ph2"
     r = client.get("/replicas/ph2")
-    assert "Reverted ph2" in r.text and "/undo" in r.text
-    assert "Reverted ph2" not in client.get("/replicas/ph2").text  # shown once
+    assert '<strong class="verb">Added</strong>' in r.text and "/undo" in r.text
+    assert "Revert results" not in client.get("/replicas/ph2").text  # shown once
     assert fakes["ph2"].get(Setting.DOMAINS, ("x.com", "deny", "exact")) is not None
     assert "ph2 is in step" in r.text
 

@@ -15,15 +15,20 @@
 {% if results %}
 <section class="box results" role="status" aria-label="Results">
   <div class="results-head">
-    <h2 class="box-title">{{ "Revert" if action == "revert" else "Promote" }} results</h2>
+    <h2 class="box-title" tabindex="-1" data-focus-on-load>{{ "Revert" if action == "revert" else "Promote" }} results</h2>
     <a href="/history?instance={{ replica if action == 'revert' else cfg.primary.name }}">See in History</a>
   </div>
   <ul>
     {% for r in results %}
     <li>
       <span class="badge {{ 'badge-in-step' if r.ok else 'badge-conflict' }}">{{ "Done" if r.ok else "Failed" }}</span>
+      {% set e = result_entries.get(r.entry_id) if r.ok else None %}
+      {% if e %}{% set w = entry_plan(e) %}
+      <span><strong class="verb">{{ w.verb }}</strong> <code class="identity">{{ w.item }}</code> {{ w.rest }}</span>
+      {% else %}
       <code class="identity">{{ identity(r.setting, r.key) }}</code>
       <span>{{ r.message }}</span>
+      {% endif %}
       {% if r.ok and r.entry_id in result_entries %}{{ undo_form(result_entries[r.entry_id]) }}{% endif %}
     </li>
     {% endfor %}
@@ -45,7 +50,7 @@
   <fieldset class="box">
     <legend class="box-title"><h2 class="box-title">{{ SETTING_LABELS[setting] }} <span class="muted">({{ entries|length }})</span></h2></legend>
     <div class="table-wrap">
-    <table>
+    <table class="drift-table">
       <thead>
         <tr>
           <th scope="col"><label><input type="checkbox" class="select-all" aria-label="Select all {{ SETTING_LABELS[setting] }}"> All</label></th>
@@ -65,15 +70,15 @@
                      data-promote='{{ write_plan(d, "promote", cfg.primary.name)|tojson }}'
                      {% if d.conflict %}data-conflict="1"{% endif %}></td>
           <td><label for="{{ cid }}"><code class="identity">{{ identity(d.setting, d.key) }}</code></label></td>
-          <td class="col-primary">
+          <td class="col-primary" data-label="Primary · {{ cfg.primary.name }}">
             {% if d.primary_state is none %}<span class="missing">Missing</span>
             {% else %}{% for name, text in describe(d.primary_state) %}<span class="field">{{ text }}</span>{% endfor %}{% endif %}
           </td>
-          <td class="{% if d.kind != 'extra' %}cell-drift{% endif %}">
+          <td class="{% if d.kind != 'extra' %}cell-drift{% endif %}" data-label="{{ replica }}">
             {% if d.replica_state is none %}<span class="missing">Missing</span>
             {% else %}{% for name, text in describe(d.replica_state) %}{% if name in changed %}<mark class="field">{{ text }}</mark>{% else %}<span class="field">{{ text }}</span>{% endif %}{% endfor %}{% endif %}
           </td>
-          <td>
+          <td data-label="State">
             {% if d.conflict %}<span class="badge badge-conflict">Conflict</span> <span class="muted">revert only</span>
             {% else %}<span class="badge badge-drift">{{ KIND_LABELS[d.kind] }}</span>{% endif %}
           </td>
@@ -164,12 +169,6 @@
         var btn = e.target.closest('[data-review]');
         if (btn) { e.preventDefault(); review(form, btn.dataset.review); }
         if (e.target.closest('.cancel')) {
-          hide(form);
-          form.querySelector('[data-review="revert"]').focus();
-        }
-      });
-      form.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape' && !form.querySelector('.review').hidden) {
           hide(form);
           form.querySelector('[data-review="revert"]').focus();
         }

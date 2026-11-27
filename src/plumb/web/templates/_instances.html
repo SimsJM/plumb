@@ -6,6 +6,7 @@
 {% if href and count %}</a>{% else %}</div>{% endif %}
 {%- endmacro %}
 <div id="instances" class="stack">
+  {% if latest %}<p class="visually-hidden" data-summary>{{ in_step }} of {{ cfg.replicas|length }} Replicas in step, {{ drift_total }} Drift, {{ conflict_total }} {{ "Conflict" if conflict_total == 1 else "Conflicts" }}{% if unreachable %}, {{ unreachable|join(", ") }} didn't answer{% endif %}.</p>{% endif %}
   <section class="tiles" aria-label="Summary">
     {{ tile("in-step", in_step ~ " / " ~ cfg.replicas|length,
             "Replicas in step" ~ (" · " ~ unreachable|length ~ " unreachable" if unreachable else ""), latest) }}
