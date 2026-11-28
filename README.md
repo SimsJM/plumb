@@ -142,6 +142,7 @@ All settings live in `config.yml`, which is optional: without it, every setting 
 | `notifications.urls` | `[]` | Apprise URLs. |
 | `notifications.events.*` | all `true` | Switches for `drift_found`, `drift_cleared`, `instance_unreachable`, `instance_recovered` and `gravity_failed`. |
 | `mcp.allow_writes` | `false` | Lets agents Revert, Promote and Undo through `/mcp`. |
+| `check_for_updates` | `true` | Once a day, asks GitHub for the latest Plumb release and shows a notice in the menu when it's newer than yours. Nothing about your install is sent. |
 
 | Environment variable | |
 |---|---|
@@ -157,6 +158,8 @@ Plumb reads `.env` only when its container is created. After changing it, run `d
 ## Operations
 
 ### Upgrading
+
+When a newer release is out, the menu says so and links to its release notes.
 
 ```bash
 git pull && docker compose up -d --build        # from source

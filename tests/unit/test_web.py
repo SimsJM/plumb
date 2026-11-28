@@ -343,6 +343,20 @@ def test_favicon(tmp_path):
     assert 'rel="icon" href="/static/favicon.svg"' in client.get("/").text
 
 
+def test_rail_shows_an_available_update(tmp_path):
+    client, _, _ = build(tmp_path)
+    assert "is available" not in client.get("/").text
+    client.app.state.update = {
+        "version": "9.9.9",
+        "url": "https://github.com/SimsJM/plumb/releases/v9.9.9",
+    }
+    page = client.get("/").text
+    assert (
+        "Plumb 9.9.9 is available" in page
+        and 'href="https://github.com/SimsJM/plumb/releases/v9.9.9"' in page
+    )
+
+
 def test_tab_from_an_older_deploy_reloads_on_its_next_page_change(tmp_path):
     from plumb.web.routes import BUILD
 

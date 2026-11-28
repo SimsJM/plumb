@@ -29,6 +29,9 @@
           <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg>
           History</a></li>
       </ul>
+      {% if update %}
+      <a class="rail-update" href="{{ update.url }}" rel="noopener">Plumb {{ update.version }} is available<span class="rail-update-how">See what's new and how to upgrade</span></a>
+      {% endif %}
       {% endif %}
       {% if auth == "builtin" and request.session.get("user") %}
       <form method="post" action="/logout" class="logout">

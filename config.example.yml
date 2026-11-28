@@ -5,6 +5,7 @@ port: 8080
 public_url: https://plumb.lan   # optional; used for links in notifications
 auth: builtin              # builtin | none (none only behind an authenticating proxy)
 database: /data/plumb.db
+check_for_updates: true    # once a day, ask GitHub whether a newer Plumb release is out
 
 primary:
   name: pihole1

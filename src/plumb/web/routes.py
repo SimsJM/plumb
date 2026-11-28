@@ -132,6 +132,7 @@ def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLRe
             "csrf_token": csrf_token(request),
             "cfg": cfg,
             "auth": cfg.auth,
+            "update": request.app.state.update,
             "rail_statuses": latest.statuses if (latest := request.app.state.runner.latest) else {},
             "STATUS_WORDS": STATUS_WORDS,
             "STATUS_CLASS": STATUS_CLASS,

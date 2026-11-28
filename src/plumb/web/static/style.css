@@ -56,6 +56,9 @@ mark { background: var(--drift-soft); color: var(--drift-ink); }
   letter-spacing: 0.04em; text-transform: uppercase; color: var(--on-sidebar); }
 .rail .bob { background: var(--bob-on-sidebar); }
 .logout { margin-top: auto; }
+.rail .rail-update { font-size: var(--type-label-size); border: 1px solid var(--rail-rule);
+  border-radius: var(--radius-md); }
+.rail-update-how { display: block; opacity: 0.8; }
 .well { flex: 1; min-width: 0; padding: var(--space-6); display: flex; flex-direction: column;
   gap: var(--space-4); }
 .well > p { margin: 0; }
