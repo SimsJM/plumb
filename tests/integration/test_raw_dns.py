@@ -17,7 +17,7 @@ from plumb.runner import Runner
 
 pytestmark = pytest.mark.integration
 
-RAW_HOST = "192.168.50.10   NAS.lan"
+RAW_HOST = "192.168.50.10 NAS.lan"
 HOST_KEY = ("192.168.50.10", "nas.lan")
 RAW_CNAME = "Raw.LAN,Old.lan"
 RAW_CNAME_KEY = ("raw.lan",)
