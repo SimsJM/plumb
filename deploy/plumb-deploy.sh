@@ -37,6 +37,10 @@ curl -fsSL "https://codeload.github.com/$REPO/tar.gz/$sha" -o "$tmp/src.tgz"
 # Back up the database with SQLite's own backup, so a WAL-mode copy is consistent.
 docker exec plumb python -c "import sqlite3; sqlite3.connect('/data/plumb.db').backup(sqlite3.connect('/data/plumb.db.bak-predeploy'))"
 docker tag plumb:local plumb:prev
+# Every rebuild leaves the old image and its build cache behind, which filled a 4 GB disk in a
+# day. plumb:local and plumb:prev are tagged, so only the untagged leftovers go.
+docker image prune -f >/dev/null
+docker builder prune -f >/dev/null
 
 # Replace only tracked files; .env, config.yml, docker-compose.yml and data/ aren't in the repo.
 rm -rf src tests docs scripts deploy .github

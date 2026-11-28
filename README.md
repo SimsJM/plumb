@@ -128,7 +128,7 @@ If a Proxmox upgrade ever breaks Docker inside LXC, the same compose file works 
 
 ### Deploying on every push to main
 
-CI's `deploy` job runs after `test`, `integration` and `image` pass on a push to `main`. It runs on a self-hosted runner labelled `plumb-deploy` on the same network as the Plumb container, and connects to it with `ssh plumb-ct "$GITHUB_SHA"`. On the container, that key is locked to a forced command that runs [`deploy/plumb-deploy.sh`](deploy/plumb-deploy.sh). That script only deploys the commit if it's the current tip of `main`. It then backs up the database, tags the running image as `plumb:prev`, unpacks the commit over the tracked files and rebuilds. If `/healthz` doesn't answer within a minute, it rolls back to `plumb:prev`.
+CI's `deploy` job runs after `test`, `integration` and `image` pass on a push to `main`. It runs on a self-hosted runner labelled `plumb-deploy` on the same network as the Plumb container, and connects to it with `ssh plumb-ct "$GITHUB_SHA"`. On the container, that key is locked to a forced command that runs [`deploy/plumb-deploy.sh`](deploy/plumb-deploy.sh). That script only deploys the commit if it's the current tip of `main`. It then backs up the database, tags the running image as `plumb:prev`, removes older untagged images and the build cache (otherwise each deploy leaves about 150 MB behind), unpacks the commit over the tracked files and rebuilds. If `/healthz` doesn't answer within a minute, it rolls back to `plumb:prev`.
 
 To set up the container's side:
 
