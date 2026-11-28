@@ -169,9 +169,8 @@ def create_app(
     return app
 
 
-def run() -> None:
-    import uvicorn
-
+def run(argv: list[str] | None = None) -> None:
+    check = "--check" in (sys.argv[1:] if argv is None else argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per Pi-hole request is noise
     try:
@@ -180,4 +179,16 @@ def run() -> None:
     except ConfigError as err:
         print(f"Plumb can't start: {err}", file=sys.stderr)
         sys.exit(2)
+    if check:
+        # Unreadable stored passwords aren't fatal: startup opens Setup to enter them again.
+        if app.state.setup_prefill is not None:
+            print(
+                "Warning: stored passwords can't be read (PLUMB_SECRET_KEY changed?); "
+                "Plumb will start in Setup.",
+                file=sys.stderr,
+            )
+        print("Plumb config OK")
+        return
+    import uvicorn
+
     uvicorn.run(app, host=cfg.bind, port=8080, proxy_headers=True)

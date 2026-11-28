@@ -128,7 +128,9 @@ If a Proxmox upgrade ever breaks Docker inside LXC, the same compose file works 
 
 ### Deploying on every push to main
 
-CI's `deploy` job runs after `test`, `integration` and `image` pass on a push to `main`. It runs on a self-hosted runner labelled `plumb-deploy` on the same network as the Plumb container, and connects to it with `ssh plumb-ct "$GITHUB_SHA"`. On the container, that key is locked to a forced command that runs [`deploy/plumb-deploy.sh`](deploy/plumb-deploy.sh). That script only deploys the commit if it's the current tip of `main`. It then backs up the database, tags the running image as `plumb:prev`, removes older untagged images and the build cache (otherwise each deploy leaves about 150 MB behind), unpacks the commit over the tracked files and rebuilds. If `/healthz` doesn't answer within a minute, it rolls back to `plumb:prev`.
+CI's `deploy` job runs after `test`, `integration` and `image` pass on a push to `main`. It runs on a self-hosted runner labelled `plumb-deploy` on the same network as the Plumb container, and connects to it with `ssh plumb-ct "$GITHUB_SHA"`. On the container, that key is locked to a forced command that runs [`deploy/plumb-deploy.sh`](deploy/plumb-deploy.sh). That script only deploys the commit if it's the current tip of `main`. Before anything else it checks that at least 1 GB is free for Docker; if not, it prunes first, and refuses with the `df` line if that isn't enough. It then backs up the database, tags the running image as `plumb:prev`, removes older untagged images and the build cache (otherwise each deploy leaves about 150 MB behind) and unpacks the commit over the tracked files.
+
+Then comes a pre-flight: it builds the new image without replacing the running container and runs `plumb --check` in it with your real `config.yml`, `.env` and database. If that fails (for example a setting the new release removed), the script prints the check's output, puts the previous source and `plumb:local` back and exits 1, and the running container is never touched. Only after the check passes does it run `docker compose up -d`. If `/healthz` then doesn't answer within a minute, it prints the last 40 lines of `docker compose logs plumb` (Plumb's own output, which never includes passwords) and rolls back to `plumb:prev`.
 
 To set up the container's side:
 
@@ -138,7 +140,7 @@ install -m 755 deploy/plumb-deploy.sh /usr/local/bin/plumb-deploy
 restrict,command="/usr/local/bin/plumb-deploy \"$SSH_ORIGINAL_COMMAND\"" ssh-ed25519 AAAA... plumb-runner
 ```
 
-The runner needs an SSH `Host plumb-ct` entry pointing at the container. The installed script doesn't update itself, so after changing `deploy/`, install it again. Because the repo is public, set **Settings → Actions → General → Fork pull request workflows** to require approval for all external contributors. Otherwise a fork's pull request could run on the self-hosted runner.
+The runner needs an SSH `Host plumb-ct` entry pointing at the container. The installed script doesn't update itself, so after changing `deploy/`, install it again with the `install` command above. Because the repo is public, set **Settings → Actions → General → Fork pull request workflows** to require approval for all external contributors. Otherwise a fork's pull request could run on the self-hosted runner.
 
 ## Configuration
 
@@ -178,6 +180,8 @@ When a newer release is out, the menu says so and links to its release notes.
 git pull && docker compose up -d --build        # from source
 docker compose pull && docker compose up -d     # from the published image
 ```
+
+To check your config against a new version before replacing the running container, build it and run `docker compose build plumb && docker compose run --rm --no-deps plumb plumb --check`. It prints `Plumb config OK` and exits 0, or prints why Plumb can't start and exits 2. Stored passwords that can't be read (a changed `PLUMB_SECRET_KEY`) give a warning, not an error, because Plumb then starts in Setup.
 
 Your config, `.env` and database are kept across upgrades. Plumb creates any missing database tables on startup. Back up the database first (see below).
 
@@ -256,6 +260,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md): use a private [securi
 | `The Primary's <setting> dropped from N to M since the last Check` | Auto-revert saw the Primary lose most (or all) of its Items in that setting, so it won't delete them on the Replicas. If the Primary was reset, restore it, or Promote the Items. If you removed them on purpose, Revert them on one Replica yourself: Auto-revert then carries on. |
 | `Auto-revert couldn't write <item> to <replica>: <message>` | The write failed twice, so Auto-revert stopped trying that Item until its Drift changes. The message is Pi-hole's answer. For a permissions error, see the next entry. |
 | Reverting a local DNS or CNAME record fails with a permissions error | Turn on `webserver.api.app_sudo` on that Pi-hole (see [Pi-hole setup](#pi-hole-setup)). |
+| `deploy refused: Plumb config check failed` in the CI log | The new release can't start with your config, and the deploy stopped before touching the running container. The lines below it say why, for example a removed setting in `config.yml`. Fix it, then deploy again. If it says `A stored Instance is invalid`, start the previous version, rename that Instance on the Dashboard (Edit), then upgrade. As a last resort, stop Plumb, run `sqlite3 data/plumb.db 'DELETE FROM instances'` and redo Setup; History is kept. |
 | Plumb exits on startup | The last log line names the bad config field or the missing environment variable. |
 
 ## Development

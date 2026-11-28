@@ -360,5 +360,5 @@ def test_stored_bad_name_stops_startup_with_the_fix(tmp_path):
     store.save([inst("ph1"), inst("ph2")])
     with sqlite3.connect(tmp_path / "plumb.db") as db:
         db.execute("UPDATE instances SET data = replace(data, 'ph2', 'ph/2') WHERE pos = 1")
-    with pytest.raises(ConfigError, match=r"ph/2.*DELETE FROM instances"):
+    with pytest.raises(ConfigError, match=r"ph/2.*previous Plumb version.*Edit"):
         attach_stored_instances(empty_config(tmp_path), store)
