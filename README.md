@@ -35,6 +35,7 @@ Plumb compares blocklists, domain rules, groups, clients, local DNS records and 
 - [Security](#security)
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
+- [How Plumb is built](#how-plumb-is-built)
 - [Contributing](#contributing)
 - [Roadmap](#roadmap)
 - [Licence](#licence)
@@ -271,6 +272,10 @@ CI runs the lint checks, the unit tests, the integration tests against two real 
 UI colours, type and spacing come from [`docs/design-system/`](docs/design-system/README.md). After editing `tokens.json`, run `uv run python scripts/build_tokens_css.py`.
 
 Design docs: [glossary](GLOSSARY.md) · [spec](docs/SPEC.md) · [API notes](docs/API-NOTES.md) · [ADRs](docs/adr/).
+
+## How Plumb is built
+
+I built Plumb to solve my own problem: keeping my Pi-holes in step without the risk of a blind sync. I'm reasonably technical but not a developer, so I built it with AI coding agents (Claude Code). I wrote the spec, the design decisions and the glossary, with AI helping to draft them, and I read every pull request before merging. The agents wrote the code and tests (34 of the 36 non-merge commits on `main` as of 28 November 2026). Every change runs through unit tests and integration tests against real Pi-hole containers, and Plumb runs every day on my own Pi-holes. As with any small project, read the code and keep backups: History and Undo help, but they don't replace one. Plumb uses no AI at runtime, and its MCP server only talks to an agent you choose. I hope it's useful to you too.
 
 ## Contributing
 

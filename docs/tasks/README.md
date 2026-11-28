@@ -2,7 +2,7 @@
 
 `docs/SPEC.md` is the full design. These task files split it into small pieces, each one small enough to fit a short context window. **If a task file and SPEC.md disagree, SPEC.md wins.** Report the conflict instead of guessing.
 
-`AGENTS.md`, `CLAUDE.md` and this `docs/tasks/` folder are the build plan Plumb was made with, using coding agents. You don't need them to use or contribute to Plumb.
+`AGENTS.md`, `CLAUDE.md` and this `docs/tasks/` folder are the build plan Plumb was made with, using coding agents. These task files are the prompts the agents were given. You don't need them to use or contribute to Plumb.
 
 ## How to run a task
 
