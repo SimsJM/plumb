@@ -26,6 +26,7 @@ States come from the Pi-hole dashboard's stat tiles, each with one fixed meaning
 - `raspberry` is the brand accent. It appears only in the bob of the plumb line and the dot of the wordmark, and never means a state. On the sidebar rail, which is dark in both themes, the dot uses `bob-on-sidebar`.
 - Unreachable means an Instance didn't answer, so its Drift is unknown. It has its own hue, so it never reads as a quiet grey or as a Conflict.
 - White text on `in-step`, `conflict` and `primary` is for 24px+ numbers only (3.2:1, 4.1:1 and 3.7:1). Smaller labels use the `-ink` on `-soft` pair, or sit off the fill in `ink`.
+- Control edges (inputs, selects, default buttons) use `line-strong`, which is 3:1 or more on both surfaces. `line` is only for box and table rules.
 - Never use colour alone for a state: always pair it with the word (In step, Drift, Conflict) or a count.
 
 ## Type
@@ -37,6 +38,7 @@ Source Sans 3 for everything, Source Code Pro for Item identities (URLs, domains
 - Desktop: `sidebar` rail on the left, `surface` content well, Shared settings as `surface-raised` boxes with `line` borders, `radius-md` and `shadow-box`.
 - The dashboard opens with a row of stat tiles: Replicas in step, Drifts, Conflicts, last Check. An unreachable Instance gets its own notice below them.
 - In a Drift table, the Primary's column is tinted `primary-soft`, and the Replica columns follow in the order set in the config.
+- Phones (under 640px): Drift rows stack, each value under its own label, so Primary, Replica and State stay in view. Wider tables such as History scroll inside their box, with an edge shadow while there's more to see.
 - Spacing is on a 5px base: `space-3` for box padding and gutters, `space-4` between sections.
 
 ## Iconography and logo

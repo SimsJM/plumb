@@ -32,6 +32,7 @@
   --surface: #ecf0f5;
   --surface-raised: #ffffff;
   --line: #d2d6de;
+  --line-strong: #7d868e;
   --ink: #333333;
   --ink-muted: #5f666d;
   --sidebar: #222d32;
@@ -64,14 +65,15 @@
     --surface: #1e2327;
     --surface-raised: #2a3035;
     --line: #3d454c;
+    --line-strong: #737d86;
     --ink: #e6e9ec;
     --ink-muted: #a3abb3;
-    --sidebar: #1a2226;
+    --sidebar: #111518;
     --on-sidebar: #b8c7ce;
     --primary: #3c8dbc;
     --primary-strong: #2e6f96;
     --primary-ink: #7ab8dc;
-    --primary-soft: #1c3442;
+    --primary-soft: #20405a;
     --on-fill: #ffffff;
     --raspberry: #e0565c;
     --bob-on-sidebar: #e0565c;

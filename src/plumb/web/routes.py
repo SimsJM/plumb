@@ -13,7 +13,8 @@ from fastapi.templating import Jinja2Templates
 
 from ..auth import check_password, csrf_token, current_actor, verify_csrf
 from ..config import InstanceConfig, clean_url
-from ..diff import DRIFT_KIND_LABELS, Drift, DriftKind, drift_id, parse_drift_id
+from ..diff import DRIFT_KIND_LABELS, Drift, drift_id, parse_drift_id
+from ..history import HistoryEntry
 from ..items import SETTING_LABELS, Item, Setting, identity
 from ..setup import ConnectionResult, try_all, try_connection
 
@@ -76,29 +77,38 @@ def _field(item: Item | None, name: str) -> str:
     return "empty" if value in (None, "") else str(value)
 
 
-def write_plan(d: Drift, action: str, primary: str) -> dict[str, str]:
-    """The write that Revert or Promote will make for one Drift, shown in the review step."""
-    target = d.replica if action == "revert" else primary
-    kind = d.kind
-    now, then = d.replica_state, d.primary_state
-    if action == "promote":  # the Primary becomes the Replica, so missing and extra swap
-        swap = {DriftKind.MISSING: DriftKind.EXTRA, DriftKind.EXTRA: DriftKind.MISSING}
-        kind = swap.get(kind, kind)
-        now, then = then, now
-    item = identity(d.setting, d.key)
-    if kind is DriftKind.MISSING:
+def _write(now: Item | None, then: Item | None, item: str, target: str) -> dict[str, str]:
+    """One write in words: what turns `now` into `then` on `target`."""
+    if now is None:
         return {"verb": "Add", "item": item, "rest": f"to {target}"}
-    if kind is DriftKind.EXTRA:
+    if then is None:
         return {"verb": "Delete", "item": item, "rest": f"from {target}"}
     rank = {f: i for i, f in enumerate(FIELD_ORDER)}
-    order = sorted(changed_fields(d), key=lambda f: rank.get(f, len(rank)))
-    changes = "; ".join(f"{f}: {_field(now, f)} → {_field(then, f)}" for f in order)
+    names = {
+        f for f in now.fields.keys() | then.fields.keys() if now.fields.get(f) != then.fields.get(f)
+    }
+    changes = "; ".join(
+        f"{f}: {_field(now, f)} → {_field(then, f)}"
+        for f in sorted(names, key=lambda f: rank.get(f, len(rank)))
+    )
     return {"verb": "Change", "item": item, "rest": f"on {target}: {changes}"}
 
 
-def state_text(item: Item | None) -> str:
-    """An Item's state in one line, for the Undo confirmation."""
-    return ", ".join(text for _, text in describe(item)) if item else "not there"
+def write_plan(d: Drift, action: str, primary: str) -> dict[str, str]:
+    """The write that Revert or Promote will make for one Drift, shown in the review step."""
+    item = identity(d.setting, d.key)
+    if action == "revert":
+        return _write(d.replica_state, d.primary_state, item, d.replica)
+    return _write(d.primary_state, d.replica_state, item, primary)
+
+
+def entry_plan(e: HistoryEntry, undo: bool = False) -> dict[str, str]:
+    """A History entry's write (past tense in results), or the write its Undo would make."""
+    now, then = (e.after, e.before) if undo else (e.before, e.after)
+    plan = _write(now, then, identity(e.setting, e.item_key), e.instance)
+    if not undo:
+        plan["verb"] = {"Add": "Added", "Delete": "Deleted", "Change": "Changed"}[plan["verb"]]
+    return plan
 
 
 def selection_value(d: Drift) -> str:
@@ -124,7 +134,7 @@ def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLRe
             "changed_fields": changed_fields,
             "selection_value": selection_value,
             "write_plan": write_plan,
-            "state_text": state_text,
+            "entry_plan": entry_plan,
             **ctx,
         },
         status_code=status_code,

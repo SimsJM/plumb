@@ -11,7 +11,7 @@
   <!-- swap error pages in too, so a refused action shows its message instead of nothing -->
   <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}'>
   <script src="/static/htmx.min.js" defer></script>
-  <script src="/static/confirm.js" defer></script>
+  <script src="/static/ui.js" defer></script>
 </head>
 <body hx-boost="true" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
   <div class="shell">
