@@ -17,6 +17,10 @@ Plumb watches two or more Pi-hole v6 Instances. One is the **Primary**, the sour
 
 Plumb compares blocklists, domain rules, groups, clients, local DNS records and CNAME records. It never touches host settings such as interfaces, DHCP, upstream DNS servers or the web server.
 
+<p align="center">
+  <img src="docs/img/dashboard.png" alt="The Plumb Dashboard: two Replicas with Drift, one Conflict, and one Replica with Auto-revert on" width="900">
+</p>
+
 ## Contents
 
 - [Features](#features)
@@ -37,12 +41,16 @@ Plumb compares blocklists, domain rules, groups, clients, local DNS records and 
 ## Features
 
 - **Review before anything changes.** The Drift view shows the Primary and Replica values side by side, with the changed fields highlighted. Nothing is written until you choose.
+  <img src="docs/img/drift.png" alt="The Drift view for pihole-2: a missing blocklist, a changed domain rule with the changed field highlighted, and a Conflict badge" width="900">
+
 - **No disruption to DNS.** Plumb writes only the Items you select, through Pi-hole's REST API. It never imports a Teleporter backup, which can restart Pi-hole's DNS service, and gravity is rebuilt only when a blocklist changed. See [ADR 0001](docs/adr/0001-item-level-api-apply.md).
 - **Conflicts are caught.** If two Replicas changed the same Item in different ways, Plumb marks it as a Conflict and allows only Revert.
 - **Guard against an empty Primary.** If a Revert would delete more than half of a Replica's Items in a Shared setting (and at least 5), the Drift view warns that the Primary may have been reset and asks for a second confirmation. Agents can't override it.
 - **Auto-revert, per Replica.** Tick Auto-revert for a Replica in Setup (or set `auto_revert: true` under it in `config.yml`) and Plumb Reverts its Drift after each Check, so an edit on the Primary reaches that Replica with nothing to click. Conflicts and Promotes still wait for you. It never writes when the Primary didn't answer, the empty-Primary guard still applies, and Drift that comes back after one retry is left for you, since something else is writing to that Replica. Each write is a History entry with actor `auto` that you can Undo, and an Undone Item is left as Drift instead of being Reverted again. One `auto_reverted` notification per Check lists what changed.
 - **Revert on every Replica.** When two or more Replicas have the same Drift, the Dashboard links to "Review Drift on every Replica". Tick Items, review the write per Replica, then confirm. Each write is its own History entry, an unreachable Replica doesn't stop the others, and the empty-Primary guard applies to each Replica. Promote isn't offered there.
 - **History with Undo.** Every Revert, Promote and Undo is recorded with the Item's state before and after. Undo won't overwrite anything that has changed since.
+  <img src="docs/img/history.png" alt="The History page listing Reverts and a Promote, each with before and after values and an Undo button" width="900">
+
 - **Honest results on slow networks.** If a Pi-hole makes a change but answers too late, Plumb reads the Item back before recording the outcome, so History matches what really happened.
 - **Notifications when something changes,** not on every Check: when Drift appears or clears, when an Instance stops or starts answering, and when a gravity rebuild fails. Delivery goes through [Apprise](https://github.com/caronc/apprise), so Gotify, ntfy, Discord, Home Assistant and about 100 other services work.
 - **Agent-ready.** A built-in [MCP](https://modelcontextprotocol.io) server lets an AI agent run Checks and read Drift. Writes are off by default.
