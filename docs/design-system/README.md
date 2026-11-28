@@ -36,6 +36,12 @@ Source Sans 3 for everything, Source Code Pro for Item identities (URLs, domains
 ## Layout
 
 - Desktop: `sidebar` rail on the left, `surface` content well, Shared settings as `surface-raised` boxes with `line` borders, `radius-md` and `shadow-box`.
+- The rail has three parts, so pages and Instances never read as the same kind of link:
+  - Dashboard at the top, with an icon.
+  - A Replicas group under an uppercase `label` heading. Each Replica shows its StatusBadge from the latest Check, and a long name wraps rather than truncating.
+  - History at the foot of the rail, with an icon.
+
+  Rules between the parts use `on-sidebar` at 20%, because `line` is too bright on the dark rail. The current page gets a `primary-strong` fill, and hover only gets a faint `on-sidebar` tint. On phones the rail becomes rows across the top, with no rules.
 - The dashboard opens with a row of stat tiles: Replicas in step, Drifts, Conflicts, last Check. An unreachable Instance gets its own notice below them.
 - In a Drift table, the Primary's column is tinted `primary-soft`, and the Replica columns follow in the order set in the config.
 - Phones (under 640px): Drift rows stack, each value under its own label, so Primary, Replica and State stay in view. Wider tables such as History scroll inside their box, with an edge shadow while there's more to see.

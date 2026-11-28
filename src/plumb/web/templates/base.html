@@ -19,11 +19,15 @@
       <a class="wordmark" href="/">plumb<span class="bob" aria-hidden="true"></span></a>
       {% if auth == "none" or request.session.get("user") %}
       <ul>
-        <li><a href="/" {% if request.url.path == "/" %}aria-current="page"{% endif %}>Dashboard</a></li>
-        {% for r in cfg.replicas %}
-        <li><a href="/replicas/{{ r.name }}" {% if request.url.path == "/replicas/" ~ r.name %}aria-current="page"{% endif %}>{{ r.name }}</a></li>
-        {% endfor %}
-        <li><a href="/history" {% if request.url.path == "/history" %}aria-current="page"{% endif %}>History</a></li>
+        <li><a class="rail-page" href="/" {% if request.url.path == "/" %}aria-current="page"{% endif %}>
+          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
+          Dashboard</a></li>
+      </ul>
+      {% include "_rail_replicas.html" %}
+      <ul class="rail-end">
+        <li><a class="rail-page" href="/history" {% if request.url.path == "/history" %}aria-current="page"{% endif %}>
+          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg>
+          History</a></li>
       </ul>
       {% endif %}
       {% if auth == "builtin" and request.session.get("user") %}

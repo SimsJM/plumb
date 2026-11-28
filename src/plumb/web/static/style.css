@@ -33,9 +33,27 @@ mark { background: var(--drift-soft); color: var(--drift-ink); }
   gap: var(--space-1); }
 .rail a { color: var(--on-sidebar); text-decoration: none; display: block;
   padding: var(--space-1) var(--space-2); border-radius: var(--radius-md); }
-.rail a[aria-current="page"], .rail a:hover { background: var(--primary-strong);
-  color: var(--on-fill); }
+.rail a:hover { background: color-mix(in srgb, var(--on-sidebar) 12%, transparent); }
+.rail a[aria-current="page"] { background: var(--primary-strong); color: var(--on-fill); }
 .rail .wordmark:hover { background: none; }
+.rail .rail-page { display: flex; align-items: center; gap: var(--space-2); }
+.icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
+  stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.rail .rail-instance { display: flex; align-items: center; justify-content: space-between;
+  gap: var(--space-2); }
+/* a long name keeps its line and pushes the badge below; never truncate the identifier */
+.rail .rail-instance { flex-wrap: wrap; row-gap: 0; }
+.rail-name { min-width: 0; overflow-wrap: break-word; }
+.rail .rail-end { margin-top: auto; padding-top: var(--space-3);
+  border-top: 1px solid var(--rail-rule); }
+.rail-end + .logout { margin-top: 0; }
+/* the rail is dark in both themes, so its rules come from its own ink, not `line` */
+.rail { --rail-rule: color-mix(in srgb, var(--on-sidebar) 20%, transparent); }
+.rail-group { display: flex; flex-direction: column; gap: var(--space-1);
+  padding-top: var(--space-3); border-top: 1px solid var(--rail-rule); }
+.rail-label { margin: 0; padding: 0 var(--space-2); font-size: var(--type-label-size);
+  line-height: var(--type-label-line); font-weight: var(--type-label-weight);
+  letter-spacing: 0.04em; text-transform: uppercase; color: var(--on-sidebar); }
 .rail .bob { background: var(--bob-on-sidebar); }
 .logout { margin-top: auto; }
 .well { flex: 1; min-width: 0; padding: var(--space-6); display: flex; flex-direction: column;
@@ -218,6 +236,10 @@ select, input[type="password"] { font: inherit; color: var(--ink); background: v
   .rail { width: auto; flex-direction: row; flex-wrap: wrap; align-items: center;
     gap: var(--space-2); }
   .rail ul { flex-direction: row; flex-wrap: wrap; }
+  /* the group wraps to its own row here, so the label alone separates it */
+  .rail-group { flex-direction: row; flex-wrap: wrap; align-items: center; padding-top: 0;
+    border-top: 0; }
+  .rail .rail-end { margin-top: 0; padding-top: 0; border-top: 0; }
   .logout { margin-top: 0; margin-left: auto; }
   .well { padding: var(--space-3); }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }

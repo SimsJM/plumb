@@ -124,6 +124,7 @@ def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLRe
             "csrf_token": csrf_token(request),
             "cfg": cfg,
             "auth": cfg.auth,
+            "rail_statuses": latest.statuses if (latest := request.app.state.runner.latest) else {},
             "STATUS_WORDS": STATUS_WORDS,
             "STATUS_CLASS": STATUS_CLASS,
             "STATUS_HELP": STATUS_HELP,
@@ -209,7 +210,7 @@ async def dashboard(request: Request, actor: str = Depends(current_actor)):
 async def check_now(request: Request, actor: str = Depends(current_actor)):
     await request.app.state.runner.check()
     if request.headers.get("HX-Request") and request.headers.get("HX-Target") == "instances":
-        return render(request, "_instances.html", **_dashboard_ctx(request))
+        return render(request, "_instances.html", oob_rail=True, **_dashboard_ctx(request))
     return RedirectResponse(request.headers.get("referer") or "/", status_code=303)
 
 
