@@ -111,6 +111,20 @@ Each tagged release also publishes a multi-arch image (`linux/amd64`, `linux/arm
 
 If a Proxmox upgrade ever breaks Docker inside LXC, the same compose file works unchanged on a small Debian VM.
 
+### Deploying on every push to main
+
+CI's `deploy` job runs after `test`, `integration` and `image` pass on a push to `main`. It runs on a self-hosted runner labelled `plumb-deploy` on the same network as the Plumb container, and connects to it with `ssh plumb-ct "$GITHUB_SHA"`. On the container, that key is locked to a forced command that runs [`deploy/plumb-deploy.sh`](deploy/plumb-deploy.sh). That script only deploys the commit if it's the current tip of `main`. It then backs up the database, tags the running image as `plumb:prev`, unpacks the commit over the tracked files and rebuilds. If `/healthz` doesn't answer within a minute, it rolls back to `plumb:prev`.
+
+To set up the container's side:
+
+```bash
+install -m 755 deploy/plumb-deploy.sh /usr/local/bin/plumb-deploy
+# in /root/.ssh/authorized_keys, with the runner's public key:
+restrict,command="/usr/local/bin/plumb-deploy \"$SSH_ORIGINAL_COMMAND\"" ssh-ed25519 AAAA... plumb-runner
+```
+
+The runner needs an SSH `Host plumb-ct` entry pointing at the container. The installed script doesn't update itself, so after changing `deploy/`, install it again. Because the repo is public, set **Settings → Actions → General → Fork pull request workflows** to require approval for all external contributors. Otherwise a fork's pull request could run on the self-hosted runner.
+
 ## Configuration
 
 All settings live in `config.yml`, and secrets live only in environment variables. Plumb checks both on startup and exits with a message that names the bad field. Instances are configured here: they can't yet be added in the UI (see the [roadmap](docs/ROADMAP.md)).
