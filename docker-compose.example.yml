@@ -3,7 +3,8 @@
 services:
   plumb:
     build: .
-    # image: ghcr.io/simsjm/plumb:latest   # the published image: use this instead of build
+    image: plumb:local   # the tag Rollback and deploy/plumb-deploy.sh use
+    # image: ghcr.io/simsjm/plumb:latest   # the published image: use this and remove build
     container_name: plumb
     restart: unless-stopped
     env_file: .env
