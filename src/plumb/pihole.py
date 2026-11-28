@@ -263,6 +263,9 @@ class PiholeClient:
 
     async def run_gravity(self, timeout: float = 600) -> None:
         before = await self.gravity_updated()
+        log.warning(
+            "[DEBUG-g27] %s gravity before=%s uptime=%s", self.name, before, await self.ftl_uptime()
+        )
 
         async def reloaded() -> bool:
             return await self.gravity_updated() != before
@@ -290,6 +293,7 @@ class PiholeClient:
         # write in that gap gets a 2xx but is lost. last_update changes once FTL has loaded it.
         if not await self._wait_until(reloaded):
             raise PiholeError(f"{self.name}: gravity finished but the new lists weren't loaded")
+        log.warning("[DEBUG-g27] %s gravity done after=%s", self.name, await self.gravity_updated())
 
 
 ClientFactory = Callable[[InstanceConfig], PiholeClient]
