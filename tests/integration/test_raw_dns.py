@@ -1,5 +1,6 @@
 """Records stored with odd case and spacing must still be deletable. PLUMB_INTEGRATION=1."""
 
+import time
 from contextlib import contextmanager
 from urllib.parse import quote
 
@@ -39,8 +40,13 @@ def api(url: str):
 
 
 def raw_list(url: str, key: str) -> list[str]:
-    with api(url) as call:
-        return call("GET", f"/api/config/dns/{key}").json()["config"]["dns"][key]
+    for _ in range(60):  # a CNAME write restarts FTL, which drops connections for a moment
+        try:
+            with api(url) as call:
+                return call("GET", f"/api/config/dns/{key}").json()["config"]["dns"][key]
+        except (httpx.TransportError, KeyError, ValueError):
+            time.sleep(0.5)
+    raise TimeoutError(url)
 
 
 def seed_raw(url: str, kind: str, raw: str) -> None:
