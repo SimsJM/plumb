@@ -132,3 +132,32 @@ async def test_full_flow(cfg):
         wait_until_up(URLS["replica"])
     await runner.check()
     assert "Plumb: replica is reachable again" in sent
+
+
+async def test_auto_revert(cfg):
+    """A Primary edit reaches an opted-in Replica in one Check, recorded as actor auto."""
+    cfg.replicas[0].auto_revert = True
+    runner = Runner(cfg, HistoryStore(cfg.database), Notifier(NotificationsConfig(), None))
+    await runner.check()  # whatever an earlier test left behind is Auto-reverted first
+    await runner.wait_for_gravity()
+    before = runner.history.count()
+
+    edit = Item(
+        Setting.DOMAINS,
+        ("auto.example.com", "deny", "exact"),
+        {"enabled": True, "comment": "", "groups": ["Default"]},
+    )
+    async with PiholeClient(cfg.primary) as ph:
+        await ph.create(edit)
+
+    result = await runner.check()
+    assert result.drift["replica"] == []
+    assert result.statuses["replica"] == "ok"
+    async with PiholeClient(cfg.replicas[0]) as ph:
+        assert (await ph.snapshot())[Setting.DOMAINS].get(edit.key) == edit
+    entries = runner.history.list()
+    assert runner.history.count() == before + 1
+    assert (entries[0].actor, entries[0].action, entries[0].ok) == ("auto", "revert", True)
+    assert (entries[0].instance, entries[0].item_key) == ("replica", edit.key)
+    for url in URLS.values():
+        assert open_sessions(url) == 0, url

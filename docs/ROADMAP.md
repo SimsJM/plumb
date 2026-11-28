@@ -13,7 +13,7 @@
 
 ## v0.2
 
-- Auto-revert, switched on per Replica. Do this first: most Drift is a deliberate edit on the Primary, and without Auto-revert every edit needs a Revert on every Replica, where Nebula Sync needs nothing.
+- Done: Auto-revert, switched on per Replica. Do this first: most Drift is a deliberate edit on the Primary, and without Auto-revert every edit needs a Revert on every Replica, where Nebula Sync needs nothing.
 - Revert on every Replica: one action that Reverts the selected Items on all Replicas at once, for when Auto-revert is off.
 - Empty-Primary guard: if the Primary suddenly has far fewer Items than the last Check (for example after a reset), stop Revert, Auto-revert and agent writes from deleting them on the Replicas, and say why. Needed before Auto-revert ships.
 - History retention period (default: keep everything)

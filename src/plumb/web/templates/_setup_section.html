@@ -17,6 +17,7 @@
   </label>
   <label class="check"><input type="checkbox" name="skip_verify-{{ s.i }}" value="1" {% if s.skip_verify %}checked{% endif %}> Don't verify TLS certificate <span class="muted">(for a self-signed certificate)</span></label>
   <label class="check"><input type="checkbox" name="insecure-{{ s.i }}" value="1" {% if s.insecure %}checked{% endif %}> Allow insecure HTTP <span class="muted">(the password is sent unencrypted)</span></label>
+  {% if s.i > 0 %}<label class="check"><input type="checkbox" name="auto_revert-{{ s.i }}" value="1" {% if s.auto_revert %}checked{% endif %}> Auto-revert <span class="muted">(after each Check, Revert this Replica's Drift without review. Conflicts still wait for you.)</span></label>{% endif %}
   <div class="setup-buttons">
     <button type="button" class="btn" hx-post="{{ "/instances/test" if s.card else "/setup/test" }}" hx-vals='{"test": "{{ s.i }}"}' hx-target="next .setup-result">Test connection</button>
     {% if s.i > 0 and not s.card %}<button type="button" class="btn" data-remove>Remove</button>{% endif %}

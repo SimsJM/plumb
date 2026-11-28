@@ -9,6 +9,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from plumb.config import AppConfig, ConfigError, InstanceConfig, NotificationsConfig
 from plumb.history import HistoryStore
+from plumb.items import Setting
 from plumb.main import create_app
 from plumb.mcp_server import build_mcp
 from plumb.notify import Notifier
@@ -304,3 +305,28 @@ def test_instances_from_config_yml_are_read_only(tmp_path):
     assert "set in <code>config.yml</code>" in page and "Add Replica" not in page
     token = page_csrf(client)
     assert client.post("/instances/ph2/primary", data={"csrf_token": token}).status_code == 409
+
+
+def test_auto_revert_checkbox_is_stored_per_replica(tmp_path):
+    client, cfg, runner, fakes = build(tmp_path)
+    page = client.get("/setup").text
+    assert 'name="auto_revert-1"' in page and 'name="auto_revert-0"' not in page
+    data = form(csrf(client), ("https://ph1", "pw1"), ("https://ph2", "pw2"))
+    data["auto_revert-0"] = data["auto_revert-1"] = "1"  # a forged one for the Primary is ignored
+    assert client.post("/setup", data=data, follow_redirects=False).status_code == 303
+    primary, ph2 = stored(cfg)
+    assert ph2.auto_revert and not primary.auto_revert
+    # the first Check after Setup Auto-reverted ph2 with actor auto
+    assert fakes["ph2"].get(Setting.BLOCKLISTS, ("https://a.example/list.txt", "block"))
+    assert [e.actor for e in runner.history.list()] == ["auto"]
+    assert "Auto-revert on" in client.get("/").text
+    assert "Auto-revert on" in client.get("/replicas/ph2").text
+
+
+def test_make_primary_turns_auto_revert_off(tmp_path):
+    client, cfg, *_ = build(tmp_path)
+    data = form(csrf(client), ("https://ph1", "pw1"), ("https://ph2", "pw2"))
+    data["auto_revert-1"] = "1"
+    client.post("/setup", data=data)
+    client.post("/instances/ph2/primary", data={"csrf_token": page_csrf(client)})
+    assert [(i.name, i.auto_revert) for i in stored(cfg)] == [("ph2", False), ("ph1", False)]

@@ -26,6 +26,7 @@ class InstanceConfig(BaseModel):
     ca_cert: Path | None = None
     verify_tls: bool = True
     allow_insecure_http: bool = False
+    auto_revert: bool = False  # Replicas only: Revert plain Drift after each Check
 
 
 class NotificationEvents(BaseModel):
@@ -36,6 +37,7 @@ class NotificationEvents(BaseModel):
     instance_unreachable: bool = True
     instance_recovered: bool = True
     gravity_failed: bool = True
+    auto_reverted: bool = True
 
 
 class NotificationsConfig(BaseModel):
@@ -132,6 +134,8 @@ def load_config(path: Path | None = None, env: Mapping[str, str] = os.environ) -
     data = dict(raw)
     if "primary" in data:
         data["primary"] = _resolve_instance(data["primary"], "primary", env)
+        if data["primary"].get("auto_revert"):
+            raise ConfigError("primary.auto_revert: Auto-revert is for Replicas only")
         replicas = data.get("replicas") or []
         if not isinstance(replicas, list) or not replicas:
             raise ConfigError("replicas: at least one Replica is required")

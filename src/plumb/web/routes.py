@@ -467,7 +467,15 @@ async def logout(request: Request):
 
 
 def _blank(i: int) -> dict:
-    return {"i": i, "name": "", "url": "", "skip_verify": False, "insecure": False, "result": None}
+    return {
+        "i": i,
+        "name": "",
+        "url": "",
+        "skip_verify": False,
+        "insecure": False,
+        "auto_revert": False,
+        "result": None,
+    }
 
 
 def _section_from_form(form, i: int) -> tuple[dict, InstanceConfig | None]:
@@ -479,6 +487,7 @@ def _section_from_form(form, i: int) -> tuple[dict, InstanceConfig | None]:
         "url": str(form.get(f"url-{i}", "")).strip(),
         "skip_verify": bool(form.get(f"skip_verify-{i}")),
         "insecure": bool(form.get(f"insecure-{i}")),
+        "auto_revert": i > 0 and bool(form.get(f"auto_revert-{i}")),  # Replicas only
         "result": None,
     }
     try:
@@ -506,6 +515,7 @@ def _section_from_form(form, i: int) -> tuple[dict, InstanceConfig | None]:
         password=password or None,
         verify_tls=not sec["skip_verify"],
         allow_insecure_http=sec["insecure"],
+        auto_revert=sec["auto_revert"],
     )
     return sec, inst
 
@@ -530,6 +540,7 @@ async def setup_page(request: Request, actor: str = Depends(current_actor)):
                 "url": p.url,
                 "skip_verify": not p.verify_tls,
                 "insecure": p.allow_insecure_http,
+                "auto_revert": p.auto_revert,
             }
             for i, p in enumerate(prefill)
         ]
@@ -689,7 +700,8 @@ async def make_primary(request: Request, name: str, actor: str = Depends(current
     inst = _instance_or_404(request, name)
     old = request.app.state.cfg.primary
     if inst.name != old.name:
-        await _change_instances(request, lambda cur: [inst, *(i for i in cur if i.name != name)])
+        new = inst.model_copy(update={"auto_revert": False})  # Auto-revert is for Replicas only
+        await _change_instances(request, lambda cur: [new, *(i for i in cur if i.name != name)])
         _set_flash(
             request,
             "/",

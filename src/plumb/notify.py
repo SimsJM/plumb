@@ -15,7 +15,12 @@ from .items import SETTING_LABELS, Setting
 log = logging.getLogger(__name__)
 
 Event = Literal[
-    "drift_found", "drift_cleared", "instance_unreachable", "instance_recovered", "gravity_failed"
+    "drift_found",
+    "drift_cleared",
+    "instance_unreachable",
+    "instance_recovered",
+    "gravity_failed",
+    "auto_reverted",
 ]
 
 EVENT_WORDS = {
@@ -24,7 +29,9 @@ EVENT_WORDS = {
     "instance_unreachable": "is unreachable",
     "instance_recovered": "is reachable again",
     "gravity_failed": "gravity rebuild failed",
+    "auto_reverted": "was Auto-reverted",
 }
+REPLICA_EVENTS = ("drift_found", "drift_cleared", "auto_reverted")  # link to the Drift view
 
 
 def _drift_events(old_fp: str, new_fp: str) -> list[Event]:
@@ -74,22 +81,22 @@ class Notifier:
 
     def emit(self, event: Event, instance: str, body: str) -> None:
         title = f"Plumb: {instance} {EVENT_WORDS[event]}"
-        path = f"/replicas/{instance}" if event in ("drift_found", "drift_cleared") else "/"
+        path = f"/replicas/{instance}" if event in REPLICA_EVENTS else "/"
         self._deliver(event, title, body, path)
 
     def emit_grouped(self, event: Event, items: list[tuple[str, str]]) -> None:
-        """One notification for several Replicas; items are (replica, drift_summary)."""
+        """One notification for several Replicas; items are (replica, summary)."""
         if len(items) == 1:
             name, summary = items[0]
             return self.emit(event, name, f"{name}: {summary}")
         if not items:
             return
         n = len(items)
-        title = (
-            f"Plumb: Drift on {n} Replicas"
-            if event == "drift_found"
-            else f"Plumb: {n} Replicas are in step"
-        )
+        title = {
+            "drift_found": f"Plumb: Drift on {n} Replicas",
+            "drift_cleared": f"Plumb: {n} Replicas are in step",
+            "auto_reverted": f"Plumb: Auto-revert on {n} Replicas",
+        }[event]
         body = "\n".join(f"{name}: {summary}" for name, summary in items)
         self._deliver(event, title, body, "/")
 

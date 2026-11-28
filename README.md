@@ -40,6 +40,7 @@ Plumb compares blocklists, domain rules, groups, clients, local DNS records and 
 - **No disruption to DNS.** Plumb writes only the Items you select, through Pi-hole's REST API. It never imports a Teleporter backup, which can restart Pi-hole's DNS service, and gravity is rebuilt only when a blocklist changed. See [ADR 0001](docs/adr/0001-item-level-api-apply.md).
 - **Conflicts are caught.** If two Replicas changed the same Item in different ways, Plumb marks it as a Conflict and allows only Revert.
 - **Guard against an empty Primary.** If a Revert would delete more than half of a Replica's Items in a Shared setting (and at least 5), the Drift view warns that the Primary may have been reset and asks for a second confirmation. Agents can't override it.
+- **Auto-revert, per Replica.** Tick Auto-revert for a Replica in Setup (or set `auto_revert: true` under it in `config.yml`) and Plumb Reverts its Drift after each Check, so an edit on the Primary reaches that Replica with nothing to click. Conflicts and Promotes still wait for you. It never writes when the Primary didn't answer, the empty-Primary guard still applies, and Drift that comes back after one retry is left for you, since something else is writing to that Replica. Each write is a History entry with actor `auto` that you can Undo, and an Undone Item is left as Drift instead of being Reverted again. One `auto_reverted` notification per Check lists what changed.
 - **Revert on every Replica.** When two or more Replicas have the same Drift, the Dashboard links to "Review Drift on every Replica". Tick Items, review the write per Replica, then confirm. Each write is its own History entry, an unreachable Replica doesn't stop the others, and the empty-Primary guard applies to each Replica. Promote isn't offered there.
 - **History with Undo.** Every Revert, Promote and Undo is recorded with the Item's state before and after. Undo won't overwrite anything that has changed since.
 - **Honest results on slow networks.** If a Pi-hole makes a change but answers too late, Plumb reads the Item back before recording the outcome, so History matches what really happened.
@@ -49,7 +50,7 @@ Plumb compares blocklists, domain rules, groups, clients, local DNS records and 
 
 ### Why not Nebula Sync?
 
-[Nebula Sync](https://github.com/lovelaze/nebula-sync) is good at copying one Pi-hole onto another on a timer, with nothing to click. It copies whole categories without showing you what will change, and it has no record of past syncs, so a bad sync can't be undone. Plumb shows you each difference first, writes only the Items you choose, and keeps every change in a History you can Undo. The cost is that today you review each Drift yourself.
+[Nebula Sync](https://github.com/lovelaze/nebula-sync) is good at copying one Pi-hole onto another on a timer, with nothing to click. It copies whole categories without showing you what will change, and it has no record of past syncs, so a bad sync can't be undone. Plumb shows you each difference first, writes only the Items you choose, and keeps every change in a History you can Undo. Switch on Auto-revert for a Replica and Plumb applies Primary edits to it without a click, while still keeping History and stopping on Conflicts and an empty Primary.
 
 ## Requirements
 
@@ -140,9 +141,9 @@ All settings live in `config.yml`, which is optional: without it, every setting 
 | `public_url` | none | Used for links in notifications. An `https://` URL also marks the session cookie as Secure. |
 | `auth` | `builtin` | `builtin` is Plumb's own login. `none` is only for use behind an authenticating reverse proxy, and logs a warning. |
 | `database` | `/data/plumb.db` | The SQLite file holding History, Instance state and the Instances entered in Setup. |
-| `primary`, `replicas[]` | from Setup | Each takes `name` and `url`, plus optional `password_env` (leave it out for a Pi-hole with no password), `ca_cert`, `verify_tls` and `allow_insecure_http`. Leave both out to use Setup instead. |
+| `primary`, `replicas[]` | from Setup | Each takes `name` and `url`, plus optional `password_env` (leave it out for a Pi-hole with no password), `ca_cert`, `verify_tls`, `allow_insecure_http` and, on Replicas only, `auto_revert` (default `false`). Leave both out to use Setup instead. |
 | `notifications.urls` | `[]` | Apprise URLs. |
-| `notifications.events.*` | all `true` | Switches for `drift_found`, `drift_cleared`, `instance_unreachable`, `instance_recovered` and `gravity_failed`. |
+| `notifications.events.*` | all `true` | Switches for `drift_found`, `drift_cleared`, `instance_unreachable`, `instance_recovered`, `gravity_failed` and `auto_reverted`. |
 | `mcp.allow_writes` | `false` | Lets agents Revert, Promote and Undo through `/mcp`. |
 | `check_for_updates` | `true` | Once a day, asks GitHub for the latest Plumb release and shows a notice in the menu when it's newer than yours. Nothing about your install is sent. |
 
@@ -262,7 +263,7 @@ Design docs: [glossary](GLOSSARY.md) · [spec](docs/SPEC.md) · [API notes](docs
 
 ## Roadmap
 
-Next up (v0.2): Auto-revert switched on per Replica, a History retention period, and managing Instances in the UI. See [ROADMAP.md](docs/ROADMAP.md) for the details.
+Next up (v0.2): a History retention period, and managing Instances in the UI. See [ROADMAP.md](docs/ROADMAP.md) for the details.
 
 ## Licence
 

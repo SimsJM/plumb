@@ -44,6 +44,7 @@
       {% endif %}
       {% if status in STATUS_HELP %}<p class="muted">{{ STATUS_HELP[status] }}</p>{% endif %}
       <p class="muted"><code class="identity">{{ inst.url }}</code></p>
+      {% if inst.auto_revert and not is_primary %}<p class="muted">Auto-revert on</p>{% endif %}
       {% if status == "unreachable" %}
       <p class="muted">Last answered: {{ answered[inst.name].strftime("%Y-%m-%d %H:%M UTC") if answered.get(inst.name) else "never" }}</p>
       {% else %}
@@ -53,7 +54,7 @@
       <div class="card-actions">
         <details class="manage">
           <summary class="btn btn-small">Edit<span class="visually-hidden"> {{ inst.name }}</span></summary>
-          {% with s = {"i": 0 if is_primary else 1, "name": inst.name, "url": inst.url, "skip_verify": not inst.verify_tls, "insecure": inst.allow_insecure_http, "result": None, "edit": inst.name, "card": True} %}{% include "_instance_form.html" %}{% endwith %}
+          {% with s = {"i": 0 if is_primary else 1, "name": inst.name, "url": inst.url, "skip_verify": not inst.verify_tls, "insecure": inst.allow_insecure_http, "auto_revert": inst.auto_revert, "result": None, "edit": inst.name, "card": True} %}{% include "_instance_form.html" %}{% endwith %}
         </details>
         {% if not is_primary %}
         <details class="manage">
