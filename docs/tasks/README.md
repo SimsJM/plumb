@@ -54,6 +54,7 @@ These come from `docs/ROADMAP.md` and the product review of November 2026, not f
 | 23 | Tidy the repo for open-source release | none |
 | 23b | Say plainly that Plumb is AI-generated | 23 |
 | 24 | First release, v0.1.0 | 23, 23b (17 and 22 recommended) |
+| 26 | Fixes from the second audit pass | none |
 
 ## Rules for every task
 
