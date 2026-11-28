@@ -81,10 +81,8 @@ class InstanceStore:
             except ValidationError as err:
                 msg = err.errors()[0]["msg"].removeprefix("Value error, ")
                 raise ConfigError(
-                    f"A stored Instance is invalid: {msg} It was saved by an older Plumb. "  # noqa: S608 - a message
-                    f"To fix it, stop Plumb, run: sqlite3 {self.path} "
-                    "'DELETE FROM instances', "
-                    "then start Plumb and redo Setup. History is kept."
+                    f"A stored Instance is invalid: {msg} Start the previous Plumb version, "
+                    "rename it on the Dashboard (Edit), then upgrade."
                 ) from None
         if unreadable:
             raise PasswordsUnreadable([i.model_copy(update={"password": None}) for i in out])

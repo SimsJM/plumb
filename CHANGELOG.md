@@ -24,6 +24,7 @@ Plumb was built with AI coding agents from a spec written by its maintainer, who
 - A notice in the menu when a newer release is out (`check_for_updates`, on by default).
 - Support for Pi-holes with no API password.
 - Docker image and Compose example, a built-in login, and a `/healthz` endpoint.
+- `plumb --check`, which loads the config, database and stored Instances as startup does, then exits with `Plumb config OK` (0) or the reason (2). The deploy script runs it in the new image before replacing the running container.
 - Screenshots in the README.
 - Contributing guide, security policy, changelog and issue templates.
 
