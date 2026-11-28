@@ -29,6 +29,7 @@ from .history import HistoryStore
 from .notify import Notifier
 from .runner import Runner
 from .setup import InstanceStore, attach_stored_instances
+from .updates import watch_for_updates
 
 log = logging.getLogger("plumb")
 STATIC = Path(__file__).parent / "web" / "static"
@@ -57,17 +58,24 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         task = asyncio.create_task(runner.run_forever()) if start_scheduler else None
+        updates = (
+            asyncio.create_task(watch_for_updates(app.state))
+            if start_scheduler and cfg.check_for_updates
+            else None
+        )
         async with contextlib.AsyncExitStack() as stack:
             if mcp is not None:
                 await stack.enter_async_context(mcp.session_manager.run())
             yield
-        if task:
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
+        for t in (task, updates):
+            if t:
+                t.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await t
 
     app = FastAPI(title="Plumb", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.cfg = cfg
+    app.state.update = None  # a newer release, once watch_for_updates finds one
     app.state.runner = runner
     app.state.history = runner.history
     app.state.instance_store = store

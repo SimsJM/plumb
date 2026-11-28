@@ -41,6 +41,7 @@ Source Sans 3 for everything, Source Code Pro for Item identities (URLs, domains
   - A Replicas group under an uppercase `label` heading. Each Replica shows its StatusBadge from the latest Check, and a long name wraps rather than truncating.
   - History at the foot of the rail, with an icon.
 
+  When a newer release is out, a notice sits under History: `type-label-size` text in a box with the same 20% rule and `radius-md`, linking to the release notes.
   Rules between the parts use `on-sidebar` at 20%, because `line` is too bright on the dark rail. The current page gets a `primary-strong` fill, and hover only gets a faint `on-sidebar` tint. On phones the rail becomes rows across the top, with no rules.
 - The dashboard opens with a row of stat tiles: Replicas in step, Drifts, Conflicts, last Check. An unreachable Instance gets its own notice below them.
 - In a Drift table, the Primary's column is tinted `primary-soft`, and the Replica columns follow in the order set in the config.

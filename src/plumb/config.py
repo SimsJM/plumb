@@ -64,6 +64,7 @@ class AppConfig(BaseModel):
     replicas: list[InstanceConfig] = []
     notifications: NotificationsConfig = NotificationsConfig()
     mcp: McpConfig = McpConfig()
+    check_for_updates: bool = True  # asks GitHub once a day whether a newer release is out
     secret_key: SecretStr
     admin_password: SecretStr | None = None
     mcp_token: SecretStr | None = None  # /mcp is off unless this is set

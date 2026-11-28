@@ -341,3 +341,17 @@ def test_favicon(tmp_path):
     svg = client.get("/static/favicon.svg")
     assert svg.status_code == 200 and svg.headers["content-type"].startswith("image/svg+xml")
     assert 'rel="icon" href="/static/favicon.svg"' in client.get("/").text
+
+
+def test_rail_shows_an_available_update(tmp_path):
+    client, _, _ = build(tmp_path)
+    assert "is available" not in client.get("/").text
+    client.app.state.update = {
+        "version": "9.9.9",
+        "url": "https://github.com/SimsJM/plumb/releases/v9.9.9",
+    }
+    page = client.get("/").text
+    assert (
+        "Plumb 9.9.9 is available" in page
+        and 'href="https://github.com/SimsJM/plumb/releases/v9.9.9"' in page
+    )
