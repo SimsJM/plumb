@@ -40,6 +40,7 @@ def create_app(
 ) -> FastAPI:
     cfg = cfg or load_config()
     store = InstanceStore(cfg.database, cfg.secret_key.get_secret_value())
+    from_yaml = cfg.primary is not None
     setup_prefill = attach_stored_instances(cfg, store)
     for warning in startup_warnings(cfg):
         log.warning(warning)
@@ -79,6 +80,7 @@ def create_app(
     app.state.runner = runner
     app.state.history = runner.history
     app.state.instance_store = store
+    app.state.instances_from_yaml = from_yaml  # config.yml is read-only: no UI edits
     app.state.setup_prefill = setup_prefill  # Instances whose passwords must be entered again
     app.add_middleware(
         SessionMiddleware,

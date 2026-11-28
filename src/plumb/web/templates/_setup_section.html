@@ -9,17 +9,17 @@
     <input name="url-{{ s.i }}" type="url" value="{{ s.url }}" placeholder="https://192.168.1.2" required autocomplete="off">
   </label>
   <label>Name
-    <input name="name-{{ s.i }}" type="text" value="{{ s.name }}" placeholder="Filled in from the URL" autocomplete="off" {% if s.name %}data-edited="1"{% endif %}>
+    <input name="name-{{ s.i }}" type="text" value="{{ s.name }}" placeholder="Filled in from the URL" autocomplete="off" {% if s.name %}data-edited="1"{% endif %}{% if s.edit %} readonly{% endif %}>
   </label>
   <label>App password
     <input name="password-{{ s.i }}" type="password" autocomplete="new-password">
-    <span class="muted setup-hint">On the Pi-hole: Settings → Web interface / API → Expert → App password. Leave blank if this Pi-hole has no password. Revert and Promote also need <code>app_sudo</code> turned on (see the README).</span>
+    <span class="muted setup-hint">{% if s.edit %}Leave blank to keep the current password. If you change the URL, enter it again. {% endif %}On the Pi-hole: Settings → Web interface / API → Expert → App password. Leave blank if this Pi-hole has no password. Revert and Promote also need <code>app_sudo</code> turned on (see the README).</span>
   </label>
   <label class="check"><input type="checkbox" name="skip_verify-{{ s.i }}" value="1" {% if s.skip_verify %}checked{% endif %}> Don't verify TLS certificate <span class="muted">(for a self-signed certificate)</span></label>
   <label class="check"><input type="checkbox" name="insecure-{{ s.i }}" value="1" {% if s.insecure %}checked{% endif %}> Allow insecure HTTP <span class="muted">(the password is sent unencrypted)</span></label>
   <div class="setup-buttons">
-    <button type="button" class="btn" hx-post="/setup/test" hx-vals='{"test": "{{ s.i }}"}' hx-target="next .setup-result">Test connection</button>
-    {% if s.i > 0 %}<button type="button" class="btn" data-remove>Remove</button>{% endif %}
+    <button type="button" class="btn" hx-post="{{ "/instances/test" if s.card else "/setup/test" }}" hx-vals='{"test": "{{ s.i }}"}' hx-target="next .setup-result">Test connection</button>
+    {% if s.i > 0 and not s.card %}<button type="button" class="btn" data-remove>Remove</button>{% endif %}
   </div>
   <div class="setup-result" aria-live="polite">{% if s.result %}{% with r = s.result %}{% include "_setup_result.html" %}{% endwith %}{% endif %}</div>
 </fieldset>

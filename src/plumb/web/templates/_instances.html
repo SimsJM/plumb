@@ -49,11 +49,59 @@
       {% else %}
       <p class="muted">Last Check: {{ latest.at.strftime("%Y-%m-%d %H:%M UTC") if latest else "never" }}</p>
       {% endif %}
+      {% if manage %}
+      <div class="card-actions">
+        <details class="manage">
+          <summary class="btn btn-small">Edit<span class="visually-hidden"> {{ inst.name }}</span></summary>
+          {% with s = {"i": 0 if is_primary else 1, "name": inst.name, "url": inst.url, "skip_verify": not inst.verify_tls, "insecure": inst.allow_insecure_http, "result": None, "edit": inst.name, "card": True} %}{% include "_instance_form.html" %}{% endwith %}
+        </details>
+        {% if not is_primary %}
+        <details class="manage">
+          <summary class="btn btn-small">Make Primary<span class="visually-hidden">: {{ inst.name }}</span></summary>
+          <form method="post" action="/instances/{{ inst.name }}/primary" class="box review">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <p>Make {{ inst.name }} the Primary? {{ cfg.primary.name }} becomes a Replica.</p>
+            {% if status in ("unreachable", "stale", None) %}
+            <p class="notice notice-unreachable">{{ inst.name }}'s Drift is unknown, so the other Instances may show new Drift against it.</p>
+            {% elif count %}
+            <p class="notice notice-drift">{{ inst.name }} has {{ count }} Drift. After the change, the other Instances will show {{ "it" if count == 1 else "those " ~ count }} as Drift against it.</p>
+            {% else %}
+            <p>{{ inst.name }} is In step, so no Drift will change.</p>
+            {% endif %}
+            <div class="action-row">
+              <button type="submit" class="btn btn-primary">Make {{ inst.name }} the Primary</button>
+              <button type="button" class="btn cancel">Cancel</button>
+            </div>
+          </form>
+        </details>
+        {% if cfg.replicas|length > 1 %}
+        <details class="manage">
+          <summary class="btn btn-small">Remove<span class="visually-hidden"> {{ inst.name }}</span></summary>
+          <form method="post" action="/instances/{{ inst.name }}/remove" class="box review">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <p>Stop watching {{ inst.name }}? Nothing changes on the Pi-hole, and its History is kept.</p>
+            <div class="action-row">
+              <button type="submit" class="btn btn-danger">Remove {{ inst.name }}</button>
+              <button type="button" class="btn cancel">Cancel</button>
+            </div>
+          </form>
+        </details>
+        {% endif %}
+        {% endif %}
+      </div>
+      {% endif %}
       {% if not is_primary %}
       <p><a href="/replicas/{{ inst.name }}">{% if count and status != "unreachable" %}Review {{ count }} Drift on {{ inst.name }}{% else %}Review {{ inst.name }}{% endif %}</a></p>
       {% endif %}
     </article>
     {% endfor %}
+    {% if manage %}
+    <details class="box card card-add manage">
+      <summary class="btn">Add Replica</summary>
+      {% with s = {"i": 1, "name": "", "url": "", "skip_verify": False, "insecure": False, "result": None, "card": True} %}{% include "_instance_form.html" %}{% endwith %}
+    </details>
+    {% endif %}
   </section>
+  {% if not manage %}<p class="muted">These Instances are set in <code>config.yml</code>, so change them there.</p>{% endif %}
 </div>
 {% if oob_rail %}{% include "_rail_replicas.html" %}{% endif %}

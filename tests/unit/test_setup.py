@@ -201,3 +201,106 @@ async def test_mcp_says_setup_is_needed(tmp_path):
     for tool, args in (("get_status", {}), ("list_drift", {"replica": "ph2"})):
         with pytest.raises(ToolError, match="isn't set up yet"):
             await mcp.call_tool(tool, args)
+
+
+# -- Managing Instances --------------------------------------------------------------
+
+
+def set_up(tmp_path):
+    client, cfg, runner, fakes = build(tmp_path)
+    data = form(csrf(client), ("https://ph1", "pw1"), ("https://ph2", "pw2"))
+    assert client.post("/setup", data=data, follow_redirects=False).status_code == 303
+    return client, cfg, runner, fakes
+
+
+def page_csrf(client):
+    return re.search(r'name="csrf_token" value="([^"]+)"', client.get("/").text).group(1)
+
+
+def stored(cfg):
+    return InstanceStore(cfg.database, KEY).load()
+
+
+def test_setup_lands_on_dashboard_with_first_check_results(tmp_path):
+    client, *_ = set_up(tmp_path)
+    page = client.get("/").text
+    assert "Setup is done. First Check:" in page and "ph2 has 1 Drift" in page
+    assert "Setup is done" not in client.get("/").text  # shown once
+
+
+def test_add_replica_tests_saves_and_checks(tmp_path):
+    client, cfg, runner, fakes = set_up(tmp_path)
+    token = page_csrf(client)
+    data = {"csrf_token": token, "url-1": "https://ph3", "password-1": "pw3"}
+    assert "data-passed" in client.post("/instances/test", data=data).text
+    r = client.post("/instances", data=data)
+    assert r.headers["HX-Redirect"] == "/"
+    assert [i.name for i in stored(cfg)] == ["ph1", "ph2", "ph3"]
+    assert "ph3" in runner.latest.statuses  # the Check ran with it
+    assert "Added ph3. First Check:" in client.get("/").text
+
+    fakes["ph4"] = FakePihole("ph4")
+    fakes["ph4"].unreachable = True
+    bad = {"csrf_token": token, "url-1": "https://ph4", "password-1": "pw"}
+    assert "didn&#39;t answer" in client.post("/instances", data=bad).text
+    dupe = {"csrf_token": token, "url-1": "https://ph2/", "name-1": "other"}
+    assert "already uses https://ph2" in client.post("/instances", data=dupe).text
+    assert len(stored(cfg)) == 3
+
+
+def test_edit_keeps_name_and_password_unless_url_changes(tmp_path):
+    client, cfg, *_ = set_up(tmp_path)
+    token = page_csrf(client)
+    data = {
+        "csrf_token": token,
+        "edit": "ph2",
+        "url-1": "https://ph2",
+        "name-1": "renamed",
+        "skip_verify-1": "1",
+    }
+    assert client.post("/instances", data=data).headers["HX-Redirect"] == "/"
+    ph2 = stored(cfg)[1]
+    assert ph2.name == "ph2" and ph2.password.get_secret_value() == "pw2" and not ph2.verify_tls
+
+    moved = {"csrf_token": token, "edit": "ph2", "url-1": "https://ph3"}
+    assert "enter the app password again" in client.post("/instances", data=moved).text
+    assert stored(cfg)[1].url == "https://ph2"
+
+
+def test_make_primary_swaps(tmp_path):
+    client, cfg, *_ = set_up(tmp_path)
+    page = client.get("/").text
+    assert "ph2 has 1 Drift. After the change" in page  # the confirm step warns
+    r = client.post(
+        "/instances/ph2/primary", data={"csrf_token": page_csrf(client)}, follow_redirects=False
+    )
+    assert r.status_code == 303
+    assert [i.name for i in stored(cfg)] == ["ph2", "ph1"] == [i.name for i in cfg.instances]
+    assert "ph2 is now the Primary, and ph1 is a Replica." in client.get("/").text
+
+
+def test_remove_keeps_one_primary_and_one_replica(tmp_path):
+    client, cfg, *_ = set_up(tmp_path)
+    token = page_csrf(client)
+    assert client.post("/instances/ph2/remove", data={"csrf_token": token}).status_code == 409
+    assert client.post("/instances/ph1/remove", data={"csrf_token": token}).status_code == 409
+    client.post("/instances", data={"csrf_token": token, "url-1": "https://ph3"})
+    r = client.post("/instances/ph2/remove", data={"csrf_token": token}, follow_redirects=False)
+    assert r.status_code == 303
+    assert [i.name for i in stored(cfg)] == ["ph1", "ph3"]
+    assert "Removed ph2. Its History is kept." in client.get("/").text
+    assert client.get("/history").status_code == 200
+
+
+def test_instances_from_config_yml_are_read_only(tmp_path):
+    cfg = empty_config(tmp_path)
+    cfg.primary, cfg.replicas = inst("ph1"), [inst("ph2")]
+    fakes = {n: FakePihole(n) for n in ("ph1", "ph2")}
+    runner = Runner(
+        cfg, HistoryStore(cfg.database), Notifier(NotificationsConfig(), None), fake_factory(fakes)
+    )
+    client = TestClient(create_app(cfg, runner=runner, start_scheduler=False))
+    page = client.get("/").text
+    assert "set in <code>config.yml</code>" in page and "Add Replica" not in page
+    token = page_csrf(client)
+    assert client.post("/instances/ph2/primary", data={"csrf_token": token}).status_code == 409

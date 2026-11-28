@@ -27,15 +27,36 @@ function closeUndo(details) {
   details.querySelector('summary').focus();
 }
 document.addEventListener('click', function (e) {
-  var cancel = e.target.closest('.undo .cancel');
+  var cancel = e.target.closest('.undo .cancel, .manage .cancel');
   if (cancel) closeUndo(cancel.closest('details'));
 });
 
 // Esc closes an open review wherever focus is (Revert/Promote's Cancel returns focus to its opener).
 document.addEventListener('keydown', function (e) {
   if (e.key !== 'Escape') return;
-  var undo = document.querySelector('details.undo[open]');
+  var undo = document.querySelector('details.undo[open], details.manage[open]');
   if (undo) return closeUndo(undo);
   var box = document.querySelector('.drift-form .review:not([hidden])');
   if (box) box.querySelector('.cancel').click();
+});
+
+// Add and Edit on the Instance cards: a changed Instance must pass Test connection again before
+// Save, and the name follows the URL until someone types one.
+function instanceSaveState(form) {
+  form.querySelector('[data-save]').disabled = !form.querySelector('[data-passed]');
+}
+document.addEventListener('input', function (e) {
+  var form = e.target.closest('.instance-form');
+  if (!form) return;
+  form.querySelector('.setup-result').innerHTML = '';
+  var name = form.querySelector('[name^="name-"]');
+  if (e.target.name.indexOf('url-') === 0 && !name.dataset.edited) {
+    try { name.value = new URL(e.target.value).host; } catch (err) { name.value = ''; }
+  }
+  if (e.target === name) name.dataset.edited = '1';
+  instanceSaveState(form);
+});
+document.addEventListener('htmx:afterSwap', function (e) {
+  var form = e.detail.target.closest && e.detail.target.closest('.instance-form');
+  if (form) instanceSaveState(form);
 });
