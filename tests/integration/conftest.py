@@ -10,15 +10,16 @@ if os.environ.get("PLUMB_INTEGRATION") != "1":
 
 
 @pytest.fixture(scope="session")
-def piholes():
+def piholes(request):
     compose("up", "-d")
     try:
         for url in URLS.values():
             wait_until_up(url)
         yield URLS
     finally:
-        compose("logs", "--tail", "200")  # pytest shows this only when a test fails
-        compose("down", "-v")
+        # Left running after a failure, so CI's next step can print their logs.
+        if not request.session.testsfailed:
+            compose("down", "-v")
 
 
 @pytest.fixture
