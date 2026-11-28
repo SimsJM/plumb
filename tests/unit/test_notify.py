@@ -1,3 +1,6 @@
+import asyncio
+import time
+
 import pytest
 from fakes import bl, dom
 
@@ -101,3 +104,37 @@ def test_grouped_respects_switch():
     n.emit_grouped("drift_found", [("ph2", "x"), ("ph3", "y")])
     n.emit_grouped("drift_cleared", [("ph2", "x"), ("ph3", "y")])
     assert [t for t, _ in sent] == ["Plumb: 2 Replicas are in step"]
+
+
+def background_notifier(send):
+    n = Notifier(NotificationsConfig(urls=["json://x"]), None)
+    n._send = n.in_background(send)
+    return n
+
+
+async def test_slow_send_does_not_block_the_loop():
+    done = []
+    n = background_notifier(lambda t, b: (time.sleep(0.3), done.append(t)))
+    start = time.monotonic()
+    n.emit("drift_found", "ph2", "body")
+    assert time.monotonic() - start < 0.1 and not done
+    await asyncio.gather(*n._pending)
+    assert done == ["Plumb: ph2 has Drift"]
+    assert not n._pending
+
+
+async def test_failing_background_send_is_logged(caplog):
+    def boom(t, b):
+        raise RuntimeError("ntfy down")
+
+    n = background_notifier(boom)
+    n.emit("drift_found", "ph2", "body")
+    await asyncio.gather(*n._pending, return_exceptions=True)
+    await asyncio.sleep(0)
+    assert "could not be sent" in caplog.text and "ntfy down" in caplog.text
+
+
+def test_send_without_a_running_loop_is_inline():
+    sent = []
+    background_notifier(lambda t, b: sent.append(t)).emit("drift_found", "ph2", "body")
+    assert sent == ["Plumb: ph2 has Drift"]

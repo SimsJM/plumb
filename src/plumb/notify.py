@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import functools
 import logging
 from collections import Counter
 from collections.abc import Callable
@@ -71,13 +73,35 @@ class Notifier:
         self.cfg = cfg
         self.public_url = public_url.rstrip("/") if public_url else None
         self._send = send
+        self._pending: set[asyncio.Future] = set()  # held so a running send isn't collected
         if send is None and cfg.urls:
             import apprise
 
             client = apprise.Apprise()
             for url in cfg.urls:
                 client.add(url)
-            self._send = lambda title, body: client.notify(title=title, body=body)
+            self._send = self.in_background(
+                lambda title, body: client.notify(title=title, body=body)
+            )
+
+    def in_background(self, send: Callable[[str, str], None]) -> Callable[[str, str], None]:
+        """Run a blocking send in the executor so a slow server can't freeze the event loop."""
+
+        def run(title: str, body: str) -> None:
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                return send(title, body)  # sync caller: nothing to block
+            fut = loop.run_in_executor(None, functools.partial(send, title, body))
+            self._pending.add(fut)
+            fut.add_done_callback(functools.partial(self._sent, title))
+
+        return run
+
+    def _sent(self, title: str, fut: asyncio.Future) -> None:
+        self._pending.discard(fut)
+        if not fut.cancelled() and (err := fut.exception()):
+            log.error("notification (%s) could not be sent", title, exc_info=err)
 
     def emit(self, event: Event, instance: str, body: str) -> None:
         title = f"Plumb: {instance} {EVENT_WORDS[event]}"
