@@ -262,7 +262,17 @@ class PiholeClient:
         return data.get("gravity", {}).get("last_update", 0)
 
     async def run_gravity(self, timeout: float = 600) -> None:
-        before = await self.gravity_updated()
+        # Just after FTL starts (a CNAME write restarts it) last_update reads 0 until its
+        # database thread first looks, about a second, and that look loads nothing. Taken as
+        # the baseline, it looked like a reload, and FTL kept writing to the old database.
+        before = 0
+
+        async def baselined() -> bool:
+            nonlocal before
+            before = await self.gravity_updated()
+            return before != 0
+
+        await self._wait_until(baselined)
         log.warning(
             "[DEBUG-g27] %s gravity before=%s uptime=%s", self.name, before, await self.ftl_uptime()
         )

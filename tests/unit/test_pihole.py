@@ -223,6 +223,22 @@ async def test_gravity_waits_until_ftl_loads_the_new_lists(api, monkeypatch):
             await ph.run_gravity()
 
 
+async def test_gravity_right_after_an_ftl_restart_waits_for_a_real_reload(api):
+    # FTL reports last_update 0 until its database thread first looks, and that first look
+    # loads nothing. Seen as a change, it made Plumb return while FTL still wrote to the old
+    # database, so the next write got a 2xx and was lost.
+    stamps = iter([0, 0, 100, 100, 100, 200])  # just restarted, baseline, gravity, reload
+    summary = api.get("/api/stats/summary").mock(
+        side_effect=lambda _: httpx.Response(200, json={"gravity": {"last_update": next(stamps)}})
+    )
+    route = api.post("/api/action/gravity")
+    route.respond(200, text="[✓] Done.\n")
+    async with PiholeClient(CFG) as ph:
+        await ph.run_gravity()
+    assert summary.call_count == 6
+    assert route.call_count == 1
+
+
 async def test_pihole_without_password_works_without_sid(api):
     api.post("/api/auth").respond(
         json={"session": {"valid": True, "sid": None, "message": "no password set"}}
