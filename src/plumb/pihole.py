@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import quote
 
@@ -17,9 +17,7 @@ from .items import Item, Setting, Snapshot, dns_value, normalise, to_payload
 log = logging.getLogger(__name__)
 
 TIMEOUT = 10.0
-# Writing dns.cnameRecords makes FTL restart itself just after it replies: about 2 s down on
-# 2025.04.0, with sessions kept. Wait this long for it to go down, then up to RESTART_TIMEOUT.
-RESTART_GRACE = 3.0
+# How long to wait for FTL to restart after a CNAME write, or to load new lists after gravity.
 RESTART_TIMEOUT = 30.0
 
 
@@ -164,9 +162,10 @@ class PiholeClient:
     async def create(self, item: Item) -> None:
         if item.setting in (Setting.LOCAL_DNS, Setting.CNAMES):
             path, _ = self._item_path(item)
-            await self._request("PUT", path)
             if item.setting is Setting.CNAMES:
-                await self._await_ftl_restart()
+                await self._write_cname("PUT", path)
+            else:
+                await self._request("PUT", path)
             return
         body = to_payload(item, await self.group_ids() if "groups" in item.fields else {})
         match item.setting:
@@ -212,30 +211,41 @@ class PiholeClient:
         if item.setting is Setting.CNAMES:
             item = (await self._current(item)) or item  # delete the record as stored, ttl included
         path, params = self._item_path(item)
-        await self._request("DELETE", path, params=params)
         if item.setting is Setting.CNAMES:
-            await self._await_ftl_restart()
+            await self._write_cname("DELETE", path)
+        else:
+            await self._request("DELETE", path, params=params)
 
-    async def _await_ftl_restart(self) -> None:
+    async def _wait_until(self, done: Callable[[], Awaitable[bool]]) -> bool:
+        """Poll done() through FTL restarts. False if it isn't true within RESTART_TIMEOUT."""
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + RESTART_GRACE
-        while True:  # wait for FTL to go down; if it never does, there was no restart
-            try:
-                await self._http.get("/api/auth", headers=self._headers(), timeout=1)
-            except httpx.TransportError:
-                break
-            if loop.time() >= deadline:
-                return
-            await asyncio.sleep(0.1)
         deadline = loop.time() + RESTART_TIMEOUT
         while loop.time() < deadline:
-            await asyncio.sleep(0.25)
-            try:
-                await self._http.get("/api/auth", headers=self._headers(), timeout=1)
-                return
-            except httpx.TransportError:
-                pass
-        raise InstanceUnreachable(f"{self.name}: didn't come back after restarting for a CNAME")
+            with contextlib.suppress(InstanceUnreachable):
+                if await done():
+                    return True
+            await asyncio.sleep(0.1)
+        return False
+
+    async def _ftl_uptime(self) -> float:
+        return (await self._request("GET", "/api/info/ftl")).get("ftl", {}).get("uptime", 0)
+
+    async def _write_cname(self, method: str, path: str) -> None:
+        # Writing dns.cnameRecords makes FTL restart itself (about 1.5 s on 2025.04.0, sessions
+        # kept). Its web server keeps answering while it shuts down, so "did it go away" can't
+        # tell; FTL's uptime resetting can. Writes sent before it's back can be lost.
+        last = await self._ftl_uptime()
+        await self._request(method, path)
+
+        async def restarted() -> bool:
+            nonlocal last
+            up = await self._ftl_uptime()
+            back, last = up < last, up
+            return back
+
+        if not await self._wait_until(restarted):
+            await self._ftl_uptime()  # raises InstanceUnreachable if it never came back
+            log.warning("%s: FTL didn't restart after a CNAME change", self.name)
 
     async def _current(self, item: Item) -> Item | None:
         names = {gid: name for name, gid in (await self.group_ids()).items()}
@@ -247,6 +257,10 @@ class PiholeClient:
 
     async def run_gravity(self, timeout: float = 600) -> None:
         before = await self._gravity_updated()
+
+        async def reloaded() -> bool:
+            return await self._gravity_updated() != before
+
         try:
             async with self._http.stream(
                 "POST", "/api/action/gravity", headers=self._headers(), timeout=timeout
@@ -257,6 +271,10 @@ class PiholeClient:
                 async for line in resp.aiter_lines():
                     tail = [*tail[-4:], line]
         except httpx.TransportError as err:
+            # The stream broke (FTL restarted?) but gravity itself may still be running, and
+            # writes made before it swaps its database in are lost. Wait for it either way.
+            if await self._wait_until(reloaded):
+                return
             raise PiholeError(
                 f"{self.name}: gravity did not finish ({type(err).__name__})"
             ) from err
@@ -264,12 +282,8 @@ class PiholeClient:
             raise PiholeError(f"{self.name}: gravity failed: {tail[-1].strip()}")
         # The stream ends before FTL loads the new database (about 0.6 s on 2025.04.0), and a
         # write in that gap gets a 2xx but is lost. last_update changes once FTL has loaded it.
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + RESTART_TIMEOUT
-        while await self._gravity_updated() == before:
-            if loop.time() >= deadline:
-                raise PiholeError(f"{self.name}: gravity finished but the new lists weren't loaded")
-            await asyncio.sleep(0.1)
+        if not await self._wait_until(reloaded):
+            raise PiholeError(f"{self.name}: gravity finished but the new lists weren't loaded")
 
 
 ClientFactory = Callable[[InstanceConfig], PiholeClient]
