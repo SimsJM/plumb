@@ -17,6 +17,8 @@ Plumb watches two or more Pi-hole v6 Instances. One is the **Primary**, the sour
 
 Plumb compares blocklists, domain rules, groups, clients, local DNS records and CNAME records. It never touches host settings such as interfaces, DHCP, upstream DNS servers or the web server.
 
+Built with AI coding agents; see [How Plumb is built](#how-plumb-is-built).
+
 <p align="center">
   <img src="docs/img/dashboard.png" alt="The Plumb Dashboard: two Replicas with Drift, one Conflict, and one Replica with Auto-revert on" width="900">
 </p>
@@ -35,6 +37,7 @@ Plumb compares blocklists, domain rules, groups, clients, local DNS records and 
 - [Security](#security)
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
+- [How Plumb is built](#how-plumb-is-built)
 - [Contributing](#contributing)
 - [Roadmap](#roadmap)
 - [Licence](#licence)
@@ -271,6 +274,10 @@ CI runs the lint checks, the unit tests, the integration tests against two real 
 UI colours, type and spacing come from [`docs/design-system/`](docs/design-system/README.md). After editing `tokens.json`, run `uv run python scripts/build_tokens_css.py`.
 
 Design docs: [glossary](GLOSSARY.md) · [spec](docs/SPEC.md) · [API notes](docs/API-NOTES.md) · [ADRs](docs/adr/).
+
+## How Plumb is built
+
+I'm a technical product manager. I built Plumb with AI coding agents (Claude Code) to solve my own problem, keeping my Pi-holes in step without the risk of a blind sync, and I hope it's useful to you too. I wrote the spec, the design decisions and the glossary, with AI helping to draft them, and I read every pull request before merging. The agents wrote the code and tests: 34 of the 36 non-merge commits on `main` carry a `Co-Authored-By: Claude` trailer, as of 28 November 2026. Plumb is checked by unit tests, by integration tests against real Pi-hole containers in CI, and by running every day on my own Pi-holes. As with any small project, read the code and keep backups: Plumb's History and Undo help, but they don't replace a backup. Plumb itself uses no AI at runtime, and its MCP server only lets an agent you choose talk to it.
 
 ## Contributing
 

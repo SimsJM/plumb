@@ -35,6 +35,10 @@ CI runs them on every pull request. Every new function with logic gets a unit te
 - **Never log or display** passwords, session IDs or the secret key.
 - **No new dependencies** without agreeing it in an issue first.
 
+## AI-assisted contributions
+
+Plumb is built with AI coding agents, so AI-assisted pull requests are welcome. Say so in the pull request description. You're responsible for having run the tests and for understanding the change. Keep the `Co-Authored-By` trailers in your commits.
+
 ## Pull requests
 
 Keep each pull request to one change, and say what it does and why. The template asks for the checks above. If you change what users see, add a line under "Unreleased" in [`CHANGELOG.md`](CHANGELOG.md).

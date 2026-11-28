@@ -8,6 +8,8 @@ All notable changes to Plumb are listed here. The format follows [Keep a Changel
 
 First release.
 
+Plumb was built with AI coding agents from a spec written by its maintainer, who reads every pull request. See [How Plumb is built](README.md#how-plumb-is-built).
+
 ### Added
 
 - Checks that compare every Replica with the Primary on a schedule, with a Drift view that shows the Primary and Replica values side by side.
