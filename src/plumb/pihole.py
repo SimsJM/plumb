@@ -273,9 +273,6 @@ class PiholeClient:
             return before != 0
 
         await self._wait_until(baselined)
-        log.warning(
-            "[DEBUG-g27] %s gravity before=%s uptime=%s", self.name, before, await self.ftl_uptime()
-        )
 
         async def reloaded() -> bool:
             return await self.gravity_updated() != before

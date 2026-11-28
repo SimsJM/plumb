@@ -23,10 +23,6 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:  # [DEBUG-g27]
-      fail-fast: false
-      matrix:
-        copy: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -35,7 +31,7 @@ jobs:
         env:
           PLUMB_INTEGRATION: "1"
       - name: Pi-hole logs on failure
-        if: always()  # [DEBUG-g27]
+        if: failure()
         run: docker compose -f tests/integration/docker-compose.yml -p plumb-it logs -t --tail 300
 
   image:
