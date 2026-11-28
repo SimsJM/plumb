@@ -330,3 +330,35 @@ def test_make_primary_turns_auto_revert_off(tmp_path):
     client.post("/setup", data=data)
     client.post("/instances/ph2/primary", data={"csrf_token": page_csrf(client)})
     assert [(i.name, i.auto_revert) for i in stored(cfg)] == [("ph2", False), ("ph1", False)]
+
+
+# -- Instance names that would break links ------------------------------------------------
+
+
+def test_setup_shows_a_bad_name_as_a_form_error(tmp_path):
+    client, cfg, *_ = build(tmp_path)
+    token = csrf(client)
+    data = form(token, ("https://ph1", "pw"), ("https://ph2", "pw"))
+    data["name-1"] = "Pi/hole #2"
+    page = client.post("/setup", data=data)
+    assert page.status_code == 200 and "can&#39;t contain # /" in page.text
+    assert cfg.primary is None
+    test = client.post("/setup/test", data={**data, "test": "1"})
+    assert test.status_code == 200 and "Pi/hole #2" in test.text
+
+
+def test_add_instance_with_a_bad_name_shows_the_error(tmp_path):
+    client, cfg, *_ = set_up(tmp_path)
+    data = {"csrf_token": page_csrf(client), "url-1": "https://ph3", "name-1": "ph?3"}
+    r = client.post("/instances", data=data)
+    assert r.status_code == 200 and "can&#39;t contain ?" in r.text
+    assert len(stored(cfg)) == 2
+
+
+def test_stored_bad_name_stops_startup_with_the_fix(tmp_path):
+    store = InstanceStore(tmp_path / "plumb.db", KEY)
+    store.save([inst("ph1"), inst("ph2")])
+    with sqlite3.connect(tmp_path / "plumb.db") as db:
+        db.execute("UPDATE instances SET data = replace(data, 'ph2', 'ph/2') WHERE pos = 1")
+    with pytest.raises(ConfigError, match=r"ph/2.*DELETE FROM instances"):
+        attach_stored_instances(empty_config(tmp_path), store)

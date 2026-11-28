@@ -8,9 +8,12 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError
+from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError, field_validator
 
 DEFAULT_CONFIG_PATH = Path("/config/config.yml")
+
+
+BAD_NAME_CHARS = "/?#&%"
 
 
 class ConfigError(Exception):
@@ -27,6 +30,18 @@ class InstanceConfig(BaseModel):
     verify_tls: bool = True
     allow_insecure_http: bool = False
     auto_revert: bool = False  # Replicas only: Revert plain Drift after each Check
+
+    @field_validator("name")
+    @classmethod
+    def _name_is_url_safe(cls, name: str) -> str:
+        # names go into links and query strings, where these characters break them
+        bad = sorted({c for c in name if c in BAD_NAME_CHARS})
+        if bad:
+            raise ValueError(
+                f'The Instance name "{name}" can\'t contain {" ".join(bad)} '
+                "(these break links). Rename it without them."
+            )
+        return name
 
 
 class NotificationEvents(BaseModel):
@@ -170,7 +185,7 @@ def load_config(path: Path | None = None, env: Mapping[str, str] = os.environ) -
     except ValidationError as err:
         first = err.errors()[0]
         loc = ".".join(str(p) for p in first["loc"])
-        raise ConfigError(f"{loc}: {first['msg']}") from None
+        raise ConfigError(f"{loc}: {first['msg'].removeprefix('Value error, ')}") from None
 
 
 def startup_warnings(cfg: AppConfig) -> list[str]:

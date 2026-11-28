@@ -174,3 +174,19 @@ def test_auto_revert_is_for_replicas_only(tmp_path):
     data["primary"]["auto_revert"] = True
     with pytest.raises(ConfigError, match="primary.auto_revert"):
         load(tmp_path, data)
+
+
+@pytest.mark.parametrize("char", list("/?#&%"))
+def test_instance_name_rejects_link_breaking_characters(tmp_path, char):
+    data = base()
+    data["replicas"][0]["name"] = f"ph{char}2"
+    with pytest.raises(ConfigError) as err:
+        load(tmp_path, data)
+    assert f'"ph{char}2"' in str(err.value) and char in str(err.value)
+
+
+@pytest.mark.parametrize("name", ["pihole-1", "Pi-hole 2", "Pi-hole ünï 日本", "ph:8443"])
+def test_instance_name_accepts_normal_names(tmp_path, name):
+    data = base()
+    data["replicas"][0]["name"] = name
+    assert load(tmp_path, data).replicas[0].name == name

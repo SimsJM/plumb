@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
+from pydantic import ValidationError
 
 from ..apply import MASS_DELETE_MIN, MassDelete, mass_delete
 from ..auth import check_password, csrf_token, current_actor, verify_csrf
@@ -509,14 +510,19 @@ def _section_from_form(form, i: int) -> tuple[dict, InstanceConfig | None]:
         return sec, None
     sec["name"] = sec["name"] or host
     password = str(form.get(f"password-{i}", ""))
-    inst = InstanceConfig(
-        name=sec["name"],
-        url=url,
-        password=password or None,
-        verify_tls=not sec["skip_verify"],
-        allow_insecure_http=sec["insecure"],
-        auto_revert=sec["auto_revert"],
-    )
+    try:
+        inst = InstanceConfig(
+            name=sec["name"],
+            url=url,
+            password=password or None,
+            verify_tls=not sec["skip_verify"],
+            allow_insecure_http=sec["insecure"],
+            auto_revert=sec["auto_revert"],
+        )
+    except ValidationError as err:
+        msg = err.errors()[0]["msg"].removeprefix("Value error, ")
+        sec["result"] = ConnectionResult(False, msg)
+        return sec, None
     return sec, inst
 
 
