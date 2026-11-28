@@ -6,7 +6,14 @@ import asyncio
 import logging
 from datetime import UTC, datetime
 
-from .apply import ItemResult, Selection, apply_action, item_counts, undo_entry
+from .apply import (
+    ItemResult,
+    MassDelete,
+    Selection,
+    apply_action,
+    item_counts,
+    undo_entry,
+)
 from .config import AppConfig, InstanceConfig
 from .diff import CheckResult, Drift, Status, compare, fingerprint, mark_conflicts
 from .history import HistoryStore, InstanceState
@@ -160,6 +167,39 @@ class Runner:
         self._start_gravity(gravity)
         await self.check()
         return results
+
+    async def apply_all(
+        self, selected: Selection, actor: str, allow_mass_delete: bool = False
+    ) -> dict[str, list[ItemResult]]:
+        """Revert the same Items on every Replica that has them as Drift, in config order."""
+        out: dict[str, list[ItemResult]] = {}
+        gravity: set[str] = set()
+        async with self._lock:
+            await self.wait_for_gravity()  # gravity drops writes made while it runs
+            for rep in self.cfg.replicas:
+                drift = self.latest.drift.get(rep.name, []) if self.latest else []
+                seen = {(d.setting, d.key): d for d in drift}
+                mine = [sel for sel in selected if sel in seen]
+                if not mine:
+                    continue
+                try:  # one Replica's failure (guard, unreachable) never stops the others
+                    out[rep.name], names = await apply_action(
+                        "revert",
+                        rep.name,
+                        mine,
+                        seen,
+                        self.cfg,
+                        self.history,
+                        self.client_factory,
+                        actor,
+                        allow_mass_delete,
+                    )
+                    gravity |= names
+                except MassDelete as err:
+                    out[rep.name] = [ItemResult(s, k, False, str(err)) for s, k in mine]
+        self._start_gravity(gravity)
+        await self.check()
+        return out
 
     async def undo(self, entry_id: int, actor: str) -> ItemResult:
         async with self._lock:

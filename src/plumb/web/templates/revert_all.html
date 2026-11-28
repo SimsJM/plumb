@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+{% from "_check.html" import check_form with context %}
+{% from "_undo.html" import undo_form with context %}
+{% block title %}Drift on every Replica{% endblock %}
+{% block content %}
+<header class="page-head">
+  <h1 class="page-title">Drift on every Replica</h1>
+  {{ check_form() }}
+</header>
+{% if latest %}<p class="muted">Last Check: {{ latest.at.strftime("%Y-%m-%d %H:%M UTC") }}</p>{% endif %}
+
+{% if error %}<p class="notice notice-error" role="alert">{{ error }}</p>{% endif %}
+{% if results %}
+<section class="box results" role="status" aria-label="Results">
+  <div class="results-head">
+    <h2 class="box-title" tabindex="-1" data-focus-on-load>Revert results</h2>
+    <a href="/history?action=revert">See in History</a>
+  </div>
+  {% for name, rs in results.items() %}
+  <h3>{{ name }}</h3>
+  <ul>
+    {% for r in rs %}
+    <li>
+      <span class="badge {{ 'badge-in-step' if r.ok else 'badge-conflict' }}">{{ "Done" if r.ok else "Failed" }}</span>
+      {% set e = result_entries.get(r.entry_id) if r.ok else None %}
+      {% if e %}{% set w = entry_plan(e) %}
+      <span><strong class="verb">{{ w.verb }}</strong> <code class="identity">{{ w.item }}</code> {{ w.rest }}</span>
+      {% else %}
+      <code class="identity">{{ identity(r.setting, r.key) }}</code>
+      <span>{{ r.message }}</span>
+      {% endif %}
+      {% if r.ok and r.entry_id in result_entries %}{{ undo_form(result_entries[r.entry_id]) }}{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if not latest %}
+<p class="notice">No Check has run yet.</p>
+{% elif not grouped %}
+<p class="notice notice-ok">No Item has Drift on two or more Replicas. <a href="/">Back to the Dashboard</a></p>
+{% else %}
+<form method="post" action="/revert-all" class="drift-form" hx-disabled-elt="find .review .confirm">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {% if mass_delete %}
+  <div class="notice notice-error mass-delete" role="alert">
+    {% for name, hit in mass_delete.items() %}{% for setting, n in hit.items() %}
+    <p><strong>Warning:</strong> {{ n }} of {{ name }}'s {{ SETTING_LABELS[setting]|lower }} aren't on the Primary. The Primary has almost no {{ SETTING_LABELS[setting]|lower }}. If it was reset, fix the Primary first.</p>
+    {% endfor %}{% endfor %}
+    <noscript><p><label><input type="checkbox" name="confirm_mass_delete" value="1"> Yes, Revert may delete most of these Items from the Replicas named above</label></p></noscript>
+  </div>
+  {% endif %}
+  <p class="muted">Each Item is listed once, with the Replicas that have it as Drift. Revert makes each of those Replicas match the Primary, {{ cfg.primary.name }}. Promote isn't offered here: open a Replica to Promote.</p>
+  {% for setting, items in grouped.items() %}
+  <fieldset class="box">
+    <legend class="box-title"><h2 class="box-title">{{ SETTING_LABELS[setting] }} <span class="muted">({{ items|length }})</span></h2></legend>
+    <div class="table-wrap">
+    <table class="drift-table">
+      <thead>
+        <tr>
+          <th scope="col"><label><input type="checkbox" class="select-all" aria-label="Select all {{ SETTING_LABELS[setting] }}"> All</label></th>
+          <th scope="col">Item</th>
+          <th scope="col" class="col-primary">Primary · {{ cfg.primary.name }}</th>
+          <th scope="col">Drift on</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for key, ds in items.items() %}
+        {% set d = ds[0] %}
+        {% set cid = "i-" ~ loop.index ~ "-" ~ setting.value %}
+        <tr>
+          <td><input type="checkbox" name="item" id="{{ cid }}" value="{{ selection_value(d) }}"
+                     data-plans='{{ revert_plans(ds, cfg.primary.name)|tojson }}'
+                     data-extra='{{ extra_on(ds)|tojson }}'
+                     data-setting="{{ setting.value }}"></td>
+          <td><label for="{{ cid }}"><code class="identity">{{ identity(d.setting, d.key) }}</code></label></td>
+          <td class="col-primary" data-label="Primary · {{ cfg.primary.name }}">
+            {% if d.primary_state is none %}<span class="missing">Missing</span>
+            {% else %}{% for name, text in describe(d.primary_state) %}<span class="field">{{ text }}</span>{% endfor %}{% endif %}
+          </td>
+          <td data-label="Drift on">
+            {% for x in ds %}<span class="field">{{ x.replica }}</span> {% if x.conflict %}<span class="badge badge-conflict">Conflict</span>{% else %}<span class="badge badge-drift">{{ KIND_LABELS[x.kind] }}</span>{% endif %}{% if not loop.last %} {% endif %}{% endfor %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </fieldset>
+  {% endfor %}
+  <div class="actions">
+    {# Without JavaScript this submits straight away; with it, it opens the review below first. #}
+    <div class="action-row">
+      <button type="submit" class="btn btn-primary" data-review="revert">Revert selected on every Replica</button>
+    </div>
+    <section class="box review" hidden aria-labelledby="review-title" tabindex="-1">
+      <h2 class="box-title" id="review-title"></h2>
+      <div class="plans"></div>
+      <p class="mass-confirm notice notice-error" hidden><label><input type="checkbox" name="confirm_mass_delete" value="1" disabled> <strong>Warning:</strong> this deletes most of these Items from <span class="mass-where"></span>. Tick to confirm.</label></p>
+      <div class="action-row">
+        <button type="submit" class="btn btn-danger confirm"></button>
+        <button type="button" class="btn cancel">Cancel</button>
+      </div>
+    </section>
+  </div>
+</form>
+<script>
+  (function () {
+    var replicas = {{ replicas|tojson }};
+    var counts = {{ item_counts|tojson }}, labels = {{ SETTING_LABELS|tojson }}, least = {{ mass_delete_min }};
+    // the server's mass-delete rule, per Replica: Extra Items over half its Items, and at least `least`
+    function massDelete(chosen) {
+      var by = {}, hit = [];
+      chosen.forEach(function (c) {
+        JSON.parse(c.dataset.extra).forEach(function (r) {
+          var k = r + '|' + c.dataset.setting; by[k] = (by[k] || 0) + 1;
+        });
+      });
+      Object.keys(by).forEach(function (k) {
+        var r = k.split('|')[0], s = k.split('|')[1];
+        if (by[k] >= least && by[k] * 2 > ((counts[r] || {})[s] || 0)) hit.push(r);
+      });
+      return hit.filter(function (r, i) { return hit.indexOf(r) === i; });
+    }
+    function items(form) { return form.querySelectorAll('input[name="item"]:checked'); }
+    function sync(form) {
+      var n = items(form).length, open = form.querySelector('[data-review]');
+      open.disabled = n === 0;
+      open.textContent = n ? 'Revert ' + n + (n === 1 ? ' Item' : ' Items') + ' on every Replica that has them' : 'Revert selected on every Replica';
+      hide(form);  // the selection changed, so review again
+    }
+    function hide(form) {
+      form.querySelector('.review').hidden = true;
+      form.querySelector('.mass-confirm input').disabled = true;
+      form.querySelector('[data-review]').classList.add('btn-primary');
+    }
+    function review(form) {
+      var box = form.querySelector('.review'), plans = box.querySelector('.plans');
+      var chosen = items(form), by = {}, total = 0;
+      plans.replaceChildren();
+      chosen.forEach(function (c) {
+        JSON.parse(c.dataset.plans).forEach(function (w) { (by[w.replica] = by[w.replica] || []).push(w); total++; });
+      });
+      replicas.forEach(function (r) {
+        if (!by[r]) return;
+        var h = document.createElement('h3'), ul = document.createElement('ul');
+        h.textContent = r;
+        by[r].forEach(function (w) {
+          var li = document.createElement('li'), verb = document.createElement('strong'), item = document.createElement('code');
+          verb.className = 'verb' + (w.verb === 'Delete' ? ' verb-delete' : '');
+          verb.textContent = w.verb;
+          item.className = 'identity';
+          item.textContent = w.item;
+          li.append(verb, ' ', item, ' ' + w.rest);
+          ul.appendChild(li);
+        });
+        plans.append(h, ul);
+      });
+      box.querySelector('h2').textContent = 'Revert will make ' + (total === 1 ? 'this write' : 'these ' + total + ' writes') + ' on ' + Object.keys(by).length + (Object.keys(by).length === 1 ? ' Replica' : ' Replicas');
+      var confirm = box.querySelector('.confirm');
+      confirm.textContent = 'Revert ' + total + (total === 1 ? ' write' : ' writes');
+      var hit = massDelete(chosen);
+      var mass = box.querySelector('.mass-confirm'), tick = mass.querySelector('input');
+      mass.hidden = !hit.length;
+      tick.disabled = !hit.length;
+      tick.checked = false;
+      mass.querySelector('.mass-where').textContent = hit.join(' and ');
+      confirm.disabled = hit.length > 0;  // a second confirmation: tick the warning first
+      form.querySelector('[data-review]').classList.remove('btn-primary');
+      box.hidden = false;
+      box.focus();
+    }
+    document.querySelectorAll('.drift-form').forEach(function (form) {
+      form.addEventListener('change', function (e) {
+        if (e.target.closest('.mass-confirm')) {
+          form.querySelector('.review .confirm').disabled = !e.target.checked;
+          return;
+        }
+        if (e.target.classList.contains('select-all')) {
+          e.target.closest('fieldset').querySelectorAll('input[name="item"]').forEach(function (c) {
+            c.checked = e.target.checked;
+          });
+        }
+        sync(form);
+      });
+      form.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-review]');
+        if (btn) { e.preventDefault(); review(form); }
+        if (e.target.closest('.cancel')) {
+          hide(form);
+          form.querySelector('[data-review]').focus();
+        }
+      });
+      sync(form);
+    });
+  })();
+</script>
+{% endif %}
+{% endblock %}
