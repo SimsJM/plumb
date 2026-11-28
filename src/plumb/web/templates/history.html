@@ -57,6 +57,7 @@
       <td>{% if e.ok %}<span class="badge badge-in-step">Done</span>{% else %}<span class="badge badge-conflict">Failed</span> {{ e.error }}{% endif %}</td>
       <td>
         {% if e.ok and e.id in superseded %}<span class="muted">Superseded</span>
+        {% elif e.ok and e.instance not in cfg.instances|map(attribute="name") %}<span class="muted">{{ e.instance }} was removed, so this can't be undone</span>
         {% elif e.ok %}{{ undo_form(e) }}
         {% endif %}
       </td>

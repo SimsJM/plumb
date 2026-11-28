@@ -44,5 +44,7 @@ Pi-holes:
   own, and only asks a person about Conflicts and Promotes.
 - **Setup over MCP:** let an agent run Setup (enter Instances and test connections). v0.2 keeps
   Setup UI-only because it handles Pi-hole passwords and should have a person present.
+- **Managing Instances over MCP:** let an agent add, edit and remove Instances and change the
+  Primary. v0.2 keeps it UI-only for the same reason as Setup.
 - **Scoped tokens:** a read-only token and a write token, so a reporting agent can't change DNS.
 

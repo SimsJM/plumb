@@ -7,7 +7,7 @@ import logging
 from datetime import UTC, datetime
 
 from .apply import ItemResult, Selection, apply_action, undo_entry
-from .config import AppConfig
+from .config import AppConfig, InstanceConfig
 from .diff import CheckResult, Drift, Status, compare, fingerprint, mark_conflicts
 from .history import HistoryStore, InstanceState
 from .notify import Notifier, drift_summary, transitions
@@ -32,6 +32,13 @@ class Runner:
         self.rebuilding: set[str] = set()
         self._lock = asyncio.Lock()
         self._tasks: set[asyncio.Task] = set()
+
+    async def replace_instances(self, instances: list[InstanceConfig], save) -> CheckResult:
+        """Managing Instances: save the new Primary (first) and Replicas, then Check them."""
+        async with self._lock:  # never mid-Check, mid-Revert or mid-Undo
+            save(instances)
+            self.cfg.primary, self.cfg.replicas = instances[0], instances[1:]
+        return await self.check()
 
     # -- Check -------------------------------------------------------------------
 

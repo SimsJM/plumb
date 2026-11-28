@@ -1,4 +1,4 @@
-"""Server-rendered pages: Dashboard, Drift view, History, login, Setup."""
+"""Server-rendered pages: Dashboard, Drift view, History, login, Setup, Managing Instances."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from ..auth import check_password, csrf_token, current_actor, verify_csrf
@@ -194,6 +194,7 @@ def _dashboard_ctx(request: Request) -> dict:
         if statuses.get(n) == "unreachable" and (s := history.get_state(n))
     }
     return {
+        "manage": not request.app.state.instances_from_yaml,
         "latest": latest,
         "statuses": statuses,
         "drift": drift,
@@ -212,7 +213,7 @@ def _dashboard_ctx(request: Request) -> dict:
 
 @router.get("/", response_class=HTMLResponse)
 async def dashboard(request: Request, actor: str = Depends(current_actor)):
-    return render(request, "dashboard.html", **_dashboard_ctx(request))
+    return render(request, "dashboard.html", **_dashboard_ctx(request), **_pop_flash(request))
 
 
 @router.post("/check", response_class=HTMLResponse, dependencies=[Depends(verify_csrf)])
@@ -492,4 +493,120 @@ async def setup_finish(request: Request, actor: str = Depends(current_actor)):
     cfg.primary, cfg.replicas = instances[0], instances[1:]
     request.app.state.setup_prefill = None
     await request.app.state.runner.check()
+    _set_flash(request, "/", notice="Setup is done.", review=[r.name for r in cfg.replicas])
+    return RedirectResponse("/", status_code=303)
+
+
+# -- Managing Instances ------------------------------------------------------------------
+
+
+def _manageable(request: Request) -> None:
+    if request.app.state.instances_from_yaml:
+        raise HTTPException(409, "These Instances are set in config.yml. Change them there.")
+
+
+def _instance_or_404(request: Request, name: str) -> InstanceConfig:
+    try:
+        return request.app.state.cfg.instance(name)
+    except KeyError:
+        raise HTTPException(404, f"There's no Instance called {name}") from None
+
+
+def _instance_from_form(request: Request, form) -> tuple[InstanceConfig | None, ConnectionResult]:
+    """An Instance card's Add or Edit form, checked against the other Instances. Returns the
+    Instance, or None and what's wrong. An Edit keeps the name, and a blank password keeps the
+    stored one unless the URL changed (so it can't be sent to a new address unasked)."""
+    indexes = _section_indexes(form)
+    if len(indexes) != 1:
+        raise HTTPException(400, "Reload the page and try again.")
+    edit = str(form.get("edit", ""))
+    old = _instance_or_404(request, edit) if edit else None
+    sec, inst = _section_from_form(form, indexes[0])
+    if inst is None:
+        return None, sec["result"]
+    if old:
+        if inst.password is None and old.password is not None and inst.url != old.url:
+            return None, ConnectionResult(
+                False, "The URL changed, so enter the app password again."
+            )
+        inst = inst.model_copy(update={"name": old.name, "password": inst.password or old.password})
+    for other in request.app.state.cfg.instances:
+        if old and other.name == old.name:
+            continue
+        if other.name == inst.name:
+            msg = f"Another Instance is already called {inst.name}. Give each one its own name."
+            return None, ConnectionResult(False, msg)
+        if other.url == inst.url:
+            return None, ConnectionResult(False, f"Another Instance already uses {inst.url}.")
+    return inst, ConnectionResult(True, "")
+
+
+async def _change_instances(request: Request, change) -> None:
+    await request.app.state.runner.replace_instances(
+        change(request.app.state.cfg.instances), request.app.state.instance_store.save
+    )
+
+
+@router.post("/instances/test", response_class=HTMLResponse, dependencies=[Depends(verify_csrf)])
+async def instance_test(request: Request, actor: str = Depends(current_actor)):
+    _manageable(request)
+    inst, result = _instance_from_form(request, await request.form())
+    if inst:
+        result = await try_connection(inst, request.app.state.runner.client_factory)
+    return render(request, "_setup_result.html", r=result)
+
+
+@router.post("/instances", response_class=HTMLResponse, dependencies=[Depends(verify_csrf)])
+async def instance_save(request: Request, actor: str = Depends(current_actor)):
+    """Add a Replica, or save an edited Instance. Nothing is saved unless it passes the test."""
+    _manageable(request)
+    form = await request.form()
+    inst, result = _instance_from_form(request, form)
+    if inst:
+        result = await try_connection(inst, request.app.state.runner.client_factory)
+    if not result.ok:
+        return render(request, "_setup_result.html", r=result)
+    edit = str(form.get("edit", ""))
+    if edit:
+        await _change_instances(request, lambda cur: [inst if i.name == edit else i for i in cur])
+        _set_flash(request, "/", notice=f"Saved {inst.name}.")
+    else:
+        await _change_instances(request, lambda cur: [*cur, inst])
+        _set_flash(request, "/", notice=f"Added {inst.name}.", review=[inst.name])
+    return Response(headers={"HX-Redirect": "/"})
+
+
+@router.post(
+    "/instances/{name}/primary", response_class=HTMLResponse, dependencies=[Depends(verify_csrf)]
+)
+async def make_primary(request: Request, name: str, actor: str = Depends(current_actor)):
+    """Swap the Primary with a Replica: there's always exactly one Primary."""
+    _manageable(request)
+    inst = _instance_or_404(request, name)
+    old = request.app.state.cfg.primary
+    if inst.name != old.name:
+        await _change_instances(request, lambda cur: [inst, *(i for i in cur if i.name != name)])
+        _set_flash(
+            request,
+            "/",
+            notice=f"{name} is now the Primary, and {old.name} is a Replica.",
+            review=[r.name for r in request.app.state.cfg.replicas],
+        )
+    return RedirectResponse("/", status_code=303)
+
+
+@router.post(
+    "/instances/{name}/remove", response_class=HTMLResponse, dependencies=[Depends(verify_csrf)]
+)
+async def remove_instance(request: Request, name: str, actor: str = Depends(current_actor)):
+    """Stop watching a Replica. Its History is kept, as the audit record."""
+    _manageable(request)
+    _instance_or_404(request, name)
+    cfg = request.app.state.cfg
+    if name == cfg.primary.name:
+        raise HTTPException(409, "Make another Instance the Primary before removing this one.")
+    if len(cfg.replicas) == 1:
+        raise HTTPException(409, "Plumb needs at least one Replica. Add another one first.")
+    await _change_instances(request, lambda cur: [i for i in cur if i.name != name])
+    _set_flash(request, "/", notice=f"Removed {name}. Its History is kept.")
     return RedirectResponse("/", status_code=303)

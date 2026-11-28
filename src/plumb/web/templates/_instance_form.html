@@ -1,0 +1,10 @@
+{# Add or Edit on an Instance card: the Setup section, tested before Save. Save tests it again. #}
+<form class="instance-form review" hx-post="/instances" hx-target="find .setup-result">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {% if s.edit %}<input type="hidden" name="edit" value="{{ s.edit }}">{% endif %}
+  {% include "_setup_section.html" %}
+  <div class="action-row">
+    <button type="submit" class="btn btn-primary" data-save disabled>{{ "Save " ~ s.edit if s.edit else "Add Replica" }}</button>
+    <button type="button" class="btn cancel">Cancel</button>
+  </div>
+</form>

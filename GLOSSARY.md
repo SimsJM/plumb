@@ -11,7 +11,7 @@ One Pi-hole server that Plumb watches.
 _Avoid_: node, server, host
 
 **Primary**:
-The one Instance that is the source of truth, and the only place edits are meant to be made.
+The one Instance that is the source of truth, and the only place edits are meant to be made. There is always exactly one. Changing it swaps it with a Replica, which becomes the new Primary.
 _Avoid_: master, source, leader
 
 **Replica**:
