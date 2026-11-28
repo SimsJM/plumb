@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 import secrets
 from pathlib import Path
@@ -20,6 +21,13 @@ from ..setup import ConnectionResult, try_all, try_connection
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+# Changes when a deploy changes the CSS or JS: busts browser caches, tells open tabs to reload.
+BUILD = hashlib.sha256(
+    b"".join(
+        f.read_bytes() for f in sorted((Path(__file__).parent / "static").rglob("*")) if f.is_file()
+    )
+).hexdigest()[:12]
+templates.env.globals["build"] = BUILD
 
 STATUS_WORDS = {
     "ok": "In step",
