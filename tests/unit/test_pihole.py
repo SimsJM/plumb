@@ -15,12 +15,16 @@ RAW = json.loads((Path(__file__).parent / "fixtures" / "primary.json").read_text
 CFG = InstanceConfig(name="ph", url=BASE, password="pw")
 
 
+def ftl(uptime: float) -> httpx.Response:
+    return httpx.Response(200, json={"ftl": {"uptime": uptime}})
+
+
 @pytest.fixture
 def api(monkeypatch):
-    monkeypatch.setattr(pihole, "RESTART_GRACE", 0.05)
+    uptimes = iter(range(10**6, 0, -1))  # falls on every read: each CNAME write sees a restart
     with respx.mock(base_url=BASE, assert_all_called=False) as mock:
         mock.post("/api/auth").respond(json={"session": {"valid": True, "sid": "SID1"}})
-        mock.get("/api/auth").respond(json={"session": {"valid": True}})
+        mock.get("/api/info/ftl").mock(side_effect=lambda _: ftl(next(uptimes)))
         mock.delete("/api/auth").respond(204)
         mock.get("/api/groups").respond(json={"groups": RAW["groups"]})
         mock.get("/api/lists").respond(json={"lists": RAW["lists"]})
@@ -139,22 +143,42 @@ async def test_cname_update_replaces_stored_record(api):
 
 
 async def test_cname_write_waits_for_ftl_to_restart(api):
-    up = httpx.Response(200, json={"session": {"valid": True}})
+    # Answers while shutting down, then is unreachable, then back with its uptime reset.
     down = httpx.ConnectError("refused")
-    health = api.get("/api/auth").mock(side_effect=[up, down, down, up])
+    info = api.get("/api/info/ftl").mock(side_effect=[ftl(5000), ftl(5100), down, down, ftl(300)])
     api.put("/api/config/dns/cnameRecords/a.lan%2Cnas.lan").respond(200)
     async with PiholeClient(CFG) as ph:
         await ph.create(Item(Setting.CNAMES, ("a.lan",), {"target": "nas.lan", "ttl": None}))
-    assert health.call_count == 4  # up, went down, still down, back
+    assert info.call_count == 5
+
+
+async def test_cname_write_warns_if_ftl_never_restarts(api, monkeypatch, caplog):
+    monkeypatch.setattr(pihole, "RESTART_TIMEOUT", 0.3)
+    uptimes = iter(range(5000, 10**6, 100))
+    api.get("/api/info/ftl").mock(side_effect=lambda _: ftl(next(uptimes)))
+    api.put("/api/config/dns/cnameRecords/a.lan%2Cnas.lan").respond(200)
+    async with PiholeClient(CFG) as ph:
+        await ph.create(Item(Setting.CNAMES, ("a.lan",), {"target": "nas.lan", "ttl": None}))
+    assert "didn't restart" in caplog.text
 
 
 async def test_cname_write_unreachable_if_ftl_never_returns(api, monkeypatch):
     monkeypatch.setattr(pihole, "RESTART_TIMEOUT", 0.3)
-    api.get("/api/auth").mock(side_effect=httpx.ConnectError("refused"))
+    api.get("/api/info/ftl").mock(side_effect=[ftl(5000), *[httpx.ConnectError("refused")] * 99])
     api.put("/api/config/dns/cnameRecords/a.lan%2Cnas.lan").respond(200)
     async with PiholeClient(CFG) as ph:
-        with pytest.raises(InstanceUnreachable, match="CNAME"):
+        with pytest.raises(InstanceUnreachable):
             await ph.create(Item(Setting.CNAMES, ("a.lan",), {"target": "nas.lan", "ttl": None}))
+
+
+async def test_gravity_cut_off_by_a_restart_waits_for_it_to_finish(api):
+    stamps = iter([100, 100, 200])  # before, gravity still running, then reloaded
+    api.get("/api/stats/summary").mock(
+        side_effect=lambda _: httpx.Response(200, json={"gravity": {"last_update": next(stamps)}})
+    )
+    api.post("/api/action/gravity").mock(side_effect=httpx.RemoteProtocolError("closed"))
+    async with PiholeClient(CFG) as ph:
+        await ph.run_gravity()  # finished in the background, so not a failure
 
 
 async def test_default_group_delete_makes_no_request(api):
