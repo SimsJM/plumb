@@ -218,6 +218,13 @@ For a Replica with `auto_revert: true`, every Check (scheduled, on startup, or a
 - Reverts the same Drift at most twice (once, then one retry). If it comes back again, it's left as Drift and `auto_reverted` points to the Troubleshooting entry "A Drift keeps coming back after a Revert".
 - Leaves an Item that a person Undid as Drift until it changes.
 - Runs gravity as a manual Revert does. Drift it cleared in the same Check doesn't send `drift_found`.
+
+Hardening (`docs/tasks/20b-auto-revert-hardening.md`):
+- Its state (tries per Drift, Undo holds, mass-deletes already notified, gravity stamps, the Primary's baseline) is kept in SQLite, so a restart forgets none of it. Removing, renaming or making Primary an Instance clears that Instance's state.
+- **Primary drop hold:** it keeps the Primary's Item counts per Shared setting from the last good Check. When a count falls to 0 from 1 or more, or by more than half, it holds Extra deletions in that setting (creates and updates go ahead) and says so once in `auto_reverted`. The old baseline is kept while held. The hold clears when the Primary recovers to more than half the baseline, or when a person Reverts in that setting on any Replica, which resets the baseline to the current count. With no baseline yet, only the stateless guard applies.
+- If the Primary's FTL uptime is under 120 seconds, it skips that Check's writes, silently, and the next Check retries.
+- A failed write isn't a try. After 2 failed writes for the same Drift it stops and says why, quoting the error, with a pointer to the `app_sudo` Troubleshooting entry for a permissions failure. Only Drift that comes back after a successful write is called a loop.
+- If Drift comes back and the Replica's `gravity.last_update` changed since Plumb's writes settled, Pi-hole ran gravity itself and lost the write, so that return isn't a try. Plumb records the stamp after its own gravity, so its own runs never grant a retry.
 `auto_revert` on the Primary is a `ConfigError`, and making a Replica the Primary turns it off.
 
 ## 8. History (`history.py`)

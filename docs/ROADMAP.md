@@ -14,6 +14,11 @@
 ## v0.2
 
 - Done: Auto-revert, switched on per Replica. Do this first: most Drift is a deliberate edit on the Primary, and without Auto-revert every edit needs a Revert on every Replica, where Nebula Sync needs nothing.
+- Done: Auto-revert hardening (task 20b):
+  - Undo holds and loop counts are kept across restarts.
+  - A sudden drop in the Primary's Items holds Auto-revert's deletions, and a Primary that just restarted is left alone for that Check.
+  - Failed writes are reported with their error, not as Drift that keeps coming back.
+  - Pi-hole's own scheduled gravity runs don't count as loops.
 - Revert on every Replica: one action that Reverts the selected Items on all Replicas at once, for when Auto-revert is off.
 - Empty-Primary guard: if the Primary suddenly has far fewer Items than the last Check (for example after a reset), stop Revert, Auto-revert and agent writes from deleting them on the Replicas, and say why. Needed before Auto-revert ships.
 - History retention period (default: keep everything)

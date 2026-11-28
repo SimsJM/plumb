@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from plumb.config import NotificationEvents, NotificationsConfig
 from plumb.history import HistoryStore
-from plumb.items import Setting
+from plumb.items import Item, Setting
 from plumb.main import create_app
 from plumb.notify import Notifier
 from plumb.runner import Runner
@@ -306,6 +306,7 @@ async def test_auto_revert_drift_that_comes_back_stops_after_one_retry(tmp_path,
     assert len(writes(fakes["ph2"])) == 2 and result.drift["ph2"]
     body = dict(sent)["Plumb: ph2 was Auto-reverted"]
     assert "keeps coming back" in body and "A Drift keeps coming back after a Revert" in body
+    assert "couldn't write" not in body  # each write succeeded; Plumb's own gravity is no excuse
     sent.clear()
     await runner.check()
     assert sent == [] and len(writes(fakes["ph2"])) == 2  # told once, no third write
@@ -365,3 +366,200 @@ async def test_auto_reverted_event_can_be_switched_off(tmp_path, fakes):
     await runner.check()
     assert fakes["ph2"].get(Setting.BLOCKLISTS, ("a", "block"))  # still Reverted
     assert [t for t, _ in sent] == ["Plumb: ph3 has Drift"]
+
+
+# -- Auto-revert hardening (task 20b) --------------------------------------------------
+
+
+def dns(n: int) -> Item:
+    return Item(Setting.LOCAL_DNS, (f"10.0.0.{n}", f"h{n}.lan"), {})
+
+
+async def test_auto_revert_undo_hold_survives_a_restart(tmp_path, fakes):
+    runner, _ = auto_runner(tmp_path, fakes)
+    fakes["ph1"].put(dom("x.com"))
+    await runner.check()
+    await runner.undo(runner.history.list()[0].id, "admin")
+    restarted, _ = auto_runner(tmp_path, fakes)
+    await restarted.check()
+    assert fakes["ph2"].get(Setting.DOMAINS, ("x.com", "deny", "exact")) is None
+    assert len(writes(fakes["ph2"])) == 2  # the Auto-revert and the Undo, nothing since
+
+
+async def test_auto_revert_loop_stays_stopped_after_a_restart(tmp_path, fakes):
+    runner, sent = auto_runner(tmp_path, fakes)
+    fakes["ph1"].put(dom("x.com"))
+    for _ in range(3):  # an Auto-revert, a retry, then told once
+        await runner.check()
+        fakes["ph2"].remove(dom("x.com"))
+    assert "keeps coming back" in dict(sent)["Plumb: ph2 was Auto-reverted"]
+    restarted, sent = auto_runner(tmp_path, fakes)
+    await restarted.check()
+    assert len(writes(fakes["ph2"])) == 2 and sent == []
+
+
+async def test_removing_or_promoting_a_replica_clears_its_auto_revert_state(tmp_path, fakes):
+    runner, _ = auto_runner(tmp_path, fakes, auto=("ph2", "ph3"))
+    fakes["ph1"].put(dom("x.com"))
+    await runner.check()
+    assert {("ph1", "primary"), ("ph2", "replica"), ("ph3", "replica")} <= set(
+        runner.history.load_auto_revert()
+    )
+    ph1, ph2, ph3 = runner.cfg.instances
+    await runner.replace_instances([ph1, ph3], lambda _: None)
+    assert ("ph2", "replica") not in runner.history.load_auto_revert()
+    await runner.replace_instances([ph3.model_copy(update={"auto_revert": False}), ph1], print)
+    rows = set(runner.history.load_auto_revert())
+    assert ("ph3", "replica") not in rows and ("ph1", "primary") not in rows
+
+
+async def test_primary_wipe_holds_deletions_across_checks_and_restarts(tmp_path, fakes):
+    runner, sent = auto_runner(tmp_path, fakes)
+    fakes["ph1"].put(dns(1), dns(2), dns(3))
+    fakes["ph2"].put(dns(1), dns(2), dns(3))
+    await runner.check()  # the baseline: 3
+    for n in (1, 2, 3):
+        fakes["ph1"].remove(dns(n))
+    fakes["ph1"].put(dom("x.com"))  # creates still go ahead
+    sent.clear()
+    await runner.check()
+    assert not any(c[0] == "delete" for c in fakes["ph2"].calls)
+    assert fakes["ph2"].get(Setting.DOMAINS, ("x.com", "deny", "exact"))
+    body = dict(sent)["Plumb: ph2 was Auto-reverted"]
+    assert (
+        "The Primary's local dns records dropped from 3 to 0 since the last Check. Auto-revert "
+        "won't delete local dns records on Replicas until you Revert them yourself or the "
+        "Primary recovers." in body
+    )
+    sent.clear()
+    await runner.check()
+    restarted, restarted_sent = auto_runner(tmp_path, fakes)
+    await restarted.check()
+    assert sent == [] and restarted_sent == []
+    assert not any(c[0] == "delete" for c in fakes["ph2"].calls)
+    assert len(fakes["ph2"].state[Setting.LOCAL_DNS]) == 3
+
+
+async def test_primary_losing_over_half_is_held_and_losing_one_is_not(tmp_path, fakes):
+    runner, sent = auto_runner(tmp_path, fakes)
+    lists = [bl(f"l{i}") for i in range(20)]
+    fakes["ph1"].put(*lists)
+    fakes["ph2"].put(*lists)
+    await runner.check()
+    fakes["ph1"].remove(lists[0])  # 20 -> 19: an ordinary edit
+    await runner.check()
+    assert fakes["ph2"].get(Setting.BLOCKLISTS, ("l0", "block")) is None
+    for item in lists[1:12]:  # 19 -> 8
+        fakes["ph1"].remove(item)
+    sent.clear()
+    await runner.check()
+    assert len(fakes["ph2"].state[Setting.BLOCKLISTS]) == 19
+    body = dict(sent)["Plumb: ph2 was Auto-reverted"]
+    assert "blocklists dropped from 19 to 8" in body and "would delete" not in body
+
+
+async def test_primary_drop_hold_clears_when_the_primary_recovers(tmp_path, fakes):
+    runner, _ = auto_runner(tmp_path, fakes)
+    fakes["ph1"].put(dns(1), dns(2), dns(3))
+    fakes["ph2"].put(dns(1), dns(2), dns(3))
+    await runner.check()
+    for n in (1, 2, 3):
+        fakes["ph1"].remove(dns(n))
+    await runner.check()  # held
+    fakes["ph1"].put(dns(1), dns(2))  # 2 is over half of 3
+    await runner.check()
+    assert set(fakes["ph2"].state[Setting.LOCAL_DNS]) == {dns(1).key, dns(2).key}
+
+
+async def test_primary_drop_hold_clears_when_a_person_reverts(tmp_path, fakes):
+    runner, _ = auto_runner(tmp_path, fakes)
+    fakes["ph1"].put(dns(1), dns(2), dns(3))
+    fakes["ph2"].put(dns(1), dns(2), dns(3))
+    await runner.check()
+    for n in (1, 2, 3):
+        fakes["ph1"].remove(dns(n))
+    await runner.check()  # held
+    await runner.apply("revert", "ph2", [(Setting.LOCAL_DNS, dns(1).key)], "admin")
+    assert fakes["ph2"].state[Setting.LOCAL_DNS] == {}  # the rest went with the next Check
+
+
+async def test_auto_revert_waits_while_the_primary_just_restarted(tmp_path, fakes):
+    runner, sent = auto_runner(tmp_path, fakes)
+    fakes["ph1"].uptime = 30
+    fakes["ph1"].put(bl("a"))
+    await runner.check()
+    assert writes(fakes["ph2"]) == []
+    assert all("Auto-revert" not in t for t, _ in sent)
+    fakes["ph1"].uptime = 200
+    await runner.check()
+    assert fakes["ph2"].get(Setting.BLOCKLISTS, ("a", "block"))
+
+
+async def test_first_check_without_a_baseline_uses_only_the_stateless_guard(tmp_path, fakes):
+    runner, _ = auto_runner(tmp_path, fakes)
+    fakes["ph2"].put(dns(1), dns(2), dns(3))  # under 5, so the stateless guard allows it
+    await runner.check()
+    assert fakes["ph2"].state[Setting.LOCAL_DNS] == {}
+
+
+async def test_auto_revert_write_that_keeps_failing_is_reported_not_called_a_loop(tmp_path, fakes):
+    runner, sent = auto_runner(tmp_path, fakes)
+    fakes["ph1"].put(dns(1))
+    fakes["ph2"].fail_on = {dns(1).key}
+    fakes["ph2"].fail_error = "HTTP 403 Forbidden"
+    bodies = []
+    for _ in range(4):
+        sent.clear()
+        await runner.check()
+        bodies.append(dict(sent).get("Plumb: ph2 was Auto-reverted", ""))
+    assert len(writes(fakes["ph2"])) == 2  # stopped after 2 failed writes
+    assert bodies[0] == "" and bodies[2:] == ["", ""]
+    assert bodies[1] == (
+        "ph2: Auto-revert couldn't write h1.lan → 10.0.0.1 to ph2: HTTP 403 Forbidden. "
+        "See Troubleshooting: “Reverting a local DNS or CNAME record fails with a permissions "
+        "error”."
+    )
+    assert all("keeps coming back" not in b for b in bodies)
+
+
+async def test_drift_back_after_pihole_ran_gravity_itself_is_retried_free(tmp_path, fakes):
+    runner, sent = auto_runner(tmp_path, fakes)
+    fakes["ph1"].put(dom("x.com"))
+    await runner.check()
+    for _ in range(2):  # Pi-hole's weekly gravity swapped in a database without the write
+        fakes["ph2"].remove(dom("x.com"))
+        fakes["ph2"].gravity_stamp += 1
+        await runner.check()
+    assert len(writes(fakes["ph2"])) == 3
+    fakes["ph2"].remove(dom("x.com"))  # no gravity this time: counts as before
+    await runner.check()
+    assert len(writes(fakes["ph2"])) == 4
+    fakes["ph2"].remove(dom("x.com"))
+    sent.clear()
+    await runner.check()
+    assert len(writes(fakes["ph2"])) == 4
+    assert "keeps coming back" in dict(sent)["Plumb: ph2 was Auto-reverted"]
+
+
+async def test_auto_revert_waits_for_a_gravity_plumb_started(tmp_path, fakes, monkeypatch):
+    runner, _ = auto_runner(tmp_path, fakes)
+    release = asyncio.Event()
+    run_gravity = FakePihole.run_gravity
+
+    async def slow_gravity(self, timeout=600):
+        await release.wait()
+        await run_gravity(self, timeout)
+
+    monkeypatch.setattr(FakePihole, "run_gravity", slow_gravity)
+    fakes["ph1"].put(bl("a"))
+    assert (await runner.check()).statuses["ph2"] == "rebuilding"
+    fakes["ph1"].put(dom("x.com"))
+    second = asyncio.create_task(runner.check())
+    await asyncio.sleep(0.05)
+    assert fakes["ph2"].get(Setting.DOMAINS, ("x.com", "deny", "exact")) is None  # held back
+    release.set()
+    result = await second
+    assert fakes["ph2"].get(Setting.DOMAINS, ("x.com", "deny", "exact"))
+    assert result.statuses["ph2"] == "ok" and result.drift["ph2"] == []
+    calls = fakes["ph2"].calls
+    assert calls.index(("gravity",)) < calls.index(("create", Setting.DOMAINS, dom("x.com").key))

@@ -603,11 +603,11 @@ async def setup_finish(request: Request, actor: str = Depends(current_actor)):
         )
 
     instances = [inst for _, inst in parsed]
-    request.app.state.instance_store.save(instances)
-    cfg = request.app.state.cfg
-    cfg.primary, cfg.replicas = instances[0], instances[1:]
     request.app.state.setup_prefill = None
-    await request.app.state.runner.check()
+    await request.app.state.runner.replace_instances(
+        instances, request.app.state.instance_store.save
+    )
+    cfg = request.app.state.cfg
     _set_flash(request, "/", notice="Setup is done.", review=[r.name for r in cfg.replicas])
     return RedirectResponse("/", status_code=303)
 

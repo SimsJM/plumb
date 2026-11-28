@@ -19,6 +19,9 @@ class FakePihole:
         self.calls: list[tuple] = []
         self.unreachable = False
         self.fail_on: set = set()  # Item keys whose writes raise PiholeError
+        self.fail_error = "HTTP 400 rejected"
+        self.uptime = 10**6  # FTL uptime in seconds
+        self.gravity_stamp = 1  # gravity.last_update; bump it to fake Pi-hole's own gravity run
         self.gravity_error: str | None = None
         self.sessions = 0
         self.has_api_password = True
@@ -59,7 +62,7 @@ class FakePihole:
         self._check()
         self.calls.append((op, item.setting, item.key))
         if item.key in self.fail_on:
-            raise PiholeError(f"{self.name}: HTTP 400 rejected")
+            raise PiholeError(f"{self.name}: {self.fail_error}")
 
     async def create(self, item: Item) -> None:
         self._write("create", item)
@@ -78,6 +81,15 @@ class FakePihole:
         self.calls.append(("gravity",))
         if self.gravity_error:
             raise PiholeError(self.gravity_error)
+        self.gravity_stamp += 1
+
+    async def gravity_updated(self) -> int:
+        self._check()
+        return self.gravity_stamp
+
+    async def ftl_uptime(self) -> float:
+        self._check()
+        return self.uptime
 
 
 def fake_factory(fakes: dict[str, FakePihole]):
