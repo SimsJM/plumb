@@ -240,3 +240,20 @@ async def test_no_configured_password_sends_empty_and_reports_it(api):
         assert not ph.has_api_password
     auth = next(c.request for c in api.calls if c.request.url.path == "/api/auth")
     assert json.loads(auth.content) == {"password": ""}
+
+
+async def test_delete_uses_the_text_pihole_stored(api):
+    """Pi-hole matches a delete on the stored text, so case and spacing must be kept."""
+    api.get("/api/config/dns/hosts").respond(
+        json={"config": {"dns": {"hosts": ["10.0.0.5 NAS.Lan"]}}}
+    )
+    api.get("/api/config/dns/cnameRecords").respond(
+        json={"config": {"dns": {"cnameRecords": ["Web.Lan,NAS.lan,300"]}}}
+    )
+    host = api.delete("/api/config/dns/hosts/10.0.0.5%20NAS.Lan").respond(204)
+    cname = api.delete("/api/config/dns/cnameRecords/Web.Lan%2CNAS.lan%2C300").respond(204)
+    new = api.put("/api/config/dns/cnameRecords/web.lan%2Cother.lan").respond(200)
+    async with PiholeClient(CFG) as ph:
+        await ph.delete(Item(Setting.LOCAL_DNS, ("10.0.0.5", "nas.lan"), {}))
+        await ph.update(Item(Setting.CNAMES, ("web.lan",), {"target": "other.lan", "ttl": None}))
+    assert host.called and cname.called and new.called

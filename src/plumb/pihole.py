@@ -193,8 +193,7 @@ class PiholeClient:
         if item.setting is Setting.LOCAL_DNS:
             return  # identity is the whole record, so there is nothing else to change
         if item.setting is Setting.CNAMES:
-            current = (await self._current(item)) or item
-            await self.delete(current)
+            await self.delete(item)
             await self.create(item)
             return
         body = to_payload(item, await self.group_ids() if "groups" in item.fields else {})
@@ -208,9 +207,18 @@ class PiholeClient:
     async def delete(self, item: Item) -> None:
         if item.setting is Setting.GROUPS and item.key[0] == "Default":
             raise PiholeError("the Default group cannot be deleted")
-        if item.setting is Setting.CNAMES:
-            item = (await self._current(item)) or item  # delete the record as stored, ttl included
         path, params = self._item_path(item)
+        if item.setting in (Setting.LOCAL_DNS, Setting.CNAMES):
+            # Pi-hole matches the stored text exactly (case, spacing, ttl), not our normalised form.
+            raw = next(
+                (
+                    r
+                    for r in await self._raw(item.setting)
+                    if r and item.key in normalise(item.setting, [r], {})
+                ),
+                dns_value(item),
+            )
+            path = f"{path.rsplit('/', 1)[0]}/{_seg(raw)}"
         if item.setting is Setting.CNAMES:
             await self._write_cname("DELETE", path)
         else:
@@ -247,10 +255,6 @@ class PiholeClient:
         if not await self._wait_until(restarted):
             await self.ftl_uptime()  # raises InstanceUnreachable if it never came back
             log.warning("%s: FTL didn't restart after a CNAME change", self.name)
-
-    async def _current(self, item: Item) -> Item | None:
-        names = {gid: name for name, gid in (await self.group_ids()).items()}
-        return normalise(item.setting, await self._raw(item.setting), names).get(item.key)
 
     async def gravity_updated(self) -> int:
         """gravity.last_update: changes each time FTL loads a rebuilt gravity database."""
