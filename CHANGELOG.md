@@ -4,7 +4,7 @@ All notable changes to Plumb are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-11-29
 
 First release.
 
@@ -45,5 +45,10 @@ Plumb was built with AI coding agents from a spec written by its maintainer, who
 - Auto-revert no longer counts Pi-hole's own scheduled gravity run as Drift that keeps coming back, and reports a failing write with its error instead.
 - Instance names can't contain `/`, `?`, `#`, `&` or `%`, which broke links and filters. Setup and the Instances page say so, and Plumb stops at startup with the fix if a saved name has one.
 - A pre-release tag such as `v0.2.0-rc1` no longer also moves the `latest` Docker tag.
+- A write made just after a gravity rebuild that followed a CNAME change is no longer silently dropped by Pi-hole. Plumb used to treat the rebuild as finished before Pi-hole had loaded the new lists.
+- Local DNS and CNAME records stored with capitals (for example `NAS.lan`) can be Reverted and updated. Before, Pi-hole answered "not found".
+- A slow or unreachable notification server no longer freezes the web UI and Checks.
+- Two Instance edits saved at the same moment no longer lose one of them.
+- The History page stays fast as History grows.
 
 [0.1.0]: https://github.com/SimsJM/plumb/releases/tag/v0.1.0
