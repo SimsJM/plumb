@@ -1,6 +1,6 @@
-# Drift Catcher: Build Spec (v0.1)
+# Plumb: Build Spec (v0.1)
 
-Drift Catcher is a self-hosted web app that compares several Pi-hole v6 Instances against one Primary. It shows every difference (Drift), and lets a person resolve each one by reverting it on the Replica or promoting it to the Primary. Every change it makes is recorded in a History that can be undone.
+Plumb is a self-hosted web app that compares several Pi-hole v6 Instances against one Primary. It shows every difference (Drift), and lets a person resolve each one by reverting it on the Replica or promoting it to the Primary. Every change it makes is recorded in a History that can be undone.
 
 **Read first:** `GLOSSARY.md` (use these exact terms in code, UI text and docs: `Primary`, `Replica`, `Drift`, `Conflict`, `Revert`, `Promote`, `Undo`, `Check`, `History`, `Item`, `Shared setting`, `Host setting`), `docs/adr/0001-item-level-api-apply.md`, `docs/ROADMAP.md`.
 
@@ -32,7 +32,7 @@ Drift Catcher is a self-hosted web app that compares several Pi-hole v6 Instance
 ## 2. Project layout
 
 ```
-drift-catcher/
+plumb/
 ├── pyproject.toml
 ├── Dockerfile
 ├── docker-compose.example.yml
@@ -40,7 +40,7 @@ drift-catcher/
 ├── README.md
 ├── GLOSSARY.md
 ├── docs/  (adr/, ROADMAP.md, SPEC.md, API-NOTES.md)
-├── src/drift_catcher/
+├── src/plumb/
 │   ├── main.py        # app factory, lifespan starts the Check scheduler
 │   ├── config.py      # pydantic models + YAML/env loading + validation
 │   ├── pihole.py      # PiholeClient: session login/logout, read/write per Shared setting
@@ -63,7 +63,7 @@ drift-catcher/
 
 ## 3. Configuration
 
-Configuration is one YAML file (path from `DRIFT_CONFIG`, default `/config/config.yml`). Secrets never go in the YAML. They are referenced by env var name.
+Configuration is one YAML file (path from `PLUMB_CONFIG`, default `/config/config.yml`). Secrets never go in the YAML. They are referenced by env var name.
 
 ```yaml
 check_interval_seconds: 300
@@ -71,7 +71,7 @@ bind: 127.0.0.1          # default; must be set explicitly to listen elsewhere
 port: 8080
 public_url: https://drift.lan   # optional; used for links in notifications
 auth: builtin            # builtin | none
-database: /data/drift-catcher.db
+database: /data/plumb.db
 
 primary:
   name: pihole1
@@ -101,14 +101,14 @@ notifications:
     gravity_failed: true
 ```
 
-Env vars: `DRIFT_CONFIG`, `DRIFT_SECRET_KEY` (session signing, required), `DRIFT_ADMIN_PASSWORD` (required when `auth: builtin`), plus each `password_env`.
+Env vars: `PLUMB_CONFIG`, `PLUMB_SECRET_KEY` (session signing, required), `PLUMB_ADMIN_PASSWORD` (required when `auth: builtin`), plus each `password_env`.
 
 **Startup validation:** fail fast, with a clear message that names the field, when:
 - a referenced env var is missing
 - an `http://` URL has no `allow_insecure_http: true`
 - an Instance name is duplicated
 - there are zero Replicas
-- `auth: builtin` but `DRIFT_ADMIN_PASSWORD` is unset
+- `auth: builtin` but `PLUMB_ADMIN_PASSWORD` is unset
 
 **Startup warnings** are logged for: `auth: none`, any `verify_tls: false`, any `allow_insecure_http`, and any `bind` other than `127.0.0.1`.
 
@@ -217,7 +217,7 @@ CREATE TABLE instance_state (
   name             TEXT PRIMARY KEY,
   status           TEXT NOT NULL,     -- ok | drift | unreachable | stale
   drift_fingerprint TEXT,
-  last_check_at    TEXT
+  last_check_at    TEXT               -- the last Check this Instance answered
 );
 ```
 
@@ -240,13 +240,13 @@ Each event can be switched off in config. A message names the Instance and summa
 ## 10. Auth and security (`auth.py`)
 
 - **`auth: builtin`:**
-  - The login form checks against `DRIFT_ADMIN_PASSWORD` using `hmac.compare_digest`.
+  - The login form checks against `PLUMB_ADMIN_PASSWORD` using `hmac.compare_digest`.
   - The session cookie is `HttpOnly`, `SameSite=Strict`, and `Secure` when served over HTTPS.
   - A failed login waits 1 second before responding.
   - Every page except `/login` and static files requires a session.
 - **`auth: none`:** no login. The actor is "anonymous". A warning is logged at startup.
 - **CSRF in both modes:** every POST needs a token tied to the session, which htmx sends as a header.
-- Never log or render app passwords, session IDs or `DRIFT_SECRET_KEY`.
+- Never log or render app passwords, session IDs or `PLUMB_SECRET_KEY`.
 - **Health endpoint:** `GET /healthz` returns 200 without auth (for Docker health checks) and reveals nothing.
 
 ## 11. UI

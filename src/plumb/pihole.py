@@ -1,0 +1,255 @@
+"""Async client for one Pi-hole v6 Instance: one session per use, always logged out."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from collections.abc import Callable
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+
+from .config import InstanceConfig
+from .items import Item, Setting, Snapshot, dns_value, normalise, to_payload
+
+log = logging.getLogger(__name__)
+
+TIMEOUT = 10.0
+# Writing dns.cnameRecords makes FTL restart itself just after it replies: about 2 s down on
+# 2025.04.0, with sessions kept. Wait this long for it to go down, then up to RESTART_TIMEOUT.
+RESTART_GRACE = 3.0
+RESTART_TIMEOUT = 30.0
+
+
+class InstanceUnreachable(Exception):
+    """Connection error, timeout or 5xx: the Instance didn't answer properly."""
+
+
+class PiholeError(Exception):
+    """A 4xx or an unexpected response."""
+
+
+def _seg(value: str) -> str:
+    return quote(value, safe="")
+
+
+class PiholeClient:
+    def __init__(self, cfg: InstanceConfig, transport: httpx.AsyncBaseTransport | None = None):
+        self.cfg = cfg
+        self.name = cfg.name
+        verify: Any = str(cfg.ca_cert) if cfg.ca_cert else cfg.verify_tls
+        self._http = httpx.AsyncClient(
+            base_url=cfg.url, verify=verify, timeout=TIMEOUT, transport=transport
+        )
+        self._sid: str | None = None
+        self._group_ids: dict[str, int] | None = None
+
+    # -- session ---------------------------------------------------------------
+
+    async def __aenter__(self) -> PiholeClient:
+        try:
+            data = await self._request(
+                "POST", "/api/auth", json={"password": self.cfg.password.get_secret_value()}
+            )
+            session = data.get("session") or {}
+            if not session.get("valid"):
+                raise PiholeError(f"{self.name}: authentication failed")
+            # A Pi-hole with no password set answers valid with no sid: no header is needed.
+            self._sid = session.get("sid")
+            if self._sid is None:
+                log.warning(
+                    "%s has no API password set; anyone on the network can change it", self.name
+                )
+            return self
+        except BaseException:
+            await self._http.aclose()
+            raise
+
+    async def __aexit__(self, *exc: object) -> None:
+        try:
+            if self._sid:
+                await self._http.delete("/api/auth", headers=self._headers())
+        except Exception as err:  # noqa: BLE001 - logout failure must not hide the real error
+            log.warning("%s: logout failed: %s", self.name, type(err).__name__)
+        finally:
+            self._sid = None
+            await self._http.aclose()
+
+    def _headers(self) -> dict[str, str]:
+        return {"X-FTL-SID": self._sid} if self._sid else {}
+
+    async def _request(self, method: str, path: str, **kwargs: Any) -> Any:
+        try:
+            resp = await self._http.request(method, path, headers=self._headers(), **kwargs)
+        except httpx.TransportError as err:
+            raise InstanceUnreachable(f"{self.name}: {type(err).__name__}") from err
+        if resp.status_code >= 500:
+            raise InstanceUnreachable(f"{self.name}: HTTP {resp.status_code}")
+        if resp.status_code == 401 and path == "/api/auth":
+            raise PiholeError(f"{self.name}: authentication failed")
+        if resp.status_code >= 400:
+            message = ""
+            with contextlib.suppress(ValueError, AttributeError):
+                message = resp.json().get("error", {}).get("message", "")
+            raise PiholeError(f"{self.name}: HTTP {resp.status_code} {message}".rstrip())
+        if not resp.content:
+            return {}
+        try:
+            return resp.json()
+        except ValueError:
+            return {}
+
+    # -- reads -----------------------------------------------------------------
+
+    async def _raw(self, setting: Setting) -> list[Any]:
+        match setting:
+            case Setting.GROUPS:
+                return (await self._request("GET", "/api/groups")).get("groups", [])
+            case Setting.BLOCKLISTS:
+                return (await self._request("GET", "/api/lists")).get("lists", [])
+            case Setting.DOMAINS:
+                return (await self._request("GET", "/api/domains")).get("domains", [])
+            case Setting.CLIENTS:
+                return (await self._request("GET", "/api/clients")).get("clients", [])
+            case Setting.LOCAL_DNS:
+                data = await self._request("GET", "/api/config/dns/hosts")
+                return data.get("config", {}).get("dns", {}).get("hosts", [])
+            case Setting.CNAMES:
+                data = await self._request("GET", "/api/config/dns/cnameRecords")
+                return data.get("config", {}).get("dns", {}).get("cnameRecords", [])
+
+    async def snapshot(self) -> Snapshot:
+        groups = await self._raw(Setting.GROUPS)
+        names = {g["id"]: g["name"] for g in groups}
+        self._group_ids = {name: gid for gid, name in names.items()}
+        snap: Snapshot = {Setting.GROUPS: normalise(Setting.GROUPS, groups, names)}
+        for setting in Setting:
+            if setting is not Setting.GROUPS:
+                snap[setting] = normalise(setting, await self._raw(setting), names)
+        return snap
+
+    async def group_ids(self) -> dict[str, int]:
+        groups = await self._raw(Setting.GROUPS)
+        self._group_ids = {g["name"]: g["id"] for g in groups}
+        return self._group_ids
+
+    # -- writes ----------------------------------------------------------------
+
+    def _item_path(self, item: Item) -> tuple[str, dict[str, str]]:
+        match item.setting:
+            case Setting.GROUPS:
+                return f"/api/groups/{_seg(item.key[0])}", {}
+            case Setting.BLOCKLISTS:
+                address, list_type = item.key
+                return f"/api/lists/{_seg(address)}", {"type": list_type}
+            case Setting.DOMAINS:
+                domain, dtype, kind = item.key
+                return f"/api/domains/{_seg(dtype)}/{_seg(kind)}/{_seg(domain)}", {}
+            case Setting.CLIENTS:
+                return f"/api/clients/{_seg(item.key[0])}", {}
+            case Setting.LOCAL_DNS:
+                return f"/api/config/dns/hosts/{_seg(dns_value(item))}", {}
+            case Setting.CNAMES:
+                return f"/api/config/dns/cnameRecords/{_seg(dns_value(item))}", {}
+
+    async def create(self, item: Item) -> None:
+        if item.setting in (Setting.LOCAL_DNS, Setting.CNAMES):
+            path, _ = self._item_path(item)
+            await self._request("PUT", path)
+            if item.setting is Setting.CNAMES:
+                await self._await_ftl_restart()
+            return
+        body = to_payload(item, await self.group_ids() if "groups" in item.fields else {})
+        match item.setting:
+            case Setting.GROUPS:
+                await self._request("POST", "/api/groups", json={"name": item.key[0], **body})
+            case Setting.BLOCKLISTS:
+                address, list_type = item.key
+                await self._request(
+                    "POST",
+                    "/api/lists",
+                    params={"type": list_type},
+                    json={"address": address, **body},
+                )
+            case Setting.DOMAINS:
+                domain, dtype, kind = item.key
+                await self._request(
+                    "POST",
+                    f"/api/domains/{_seg(dtype)}/{_seg(kind)}",
+                    json={"domain": domain, **body},
+                )
+            case Setting.CLIENTS:
+                await self._request("POST", "/api/clients", json={"client": item.key[0], **body})
+
+    async def update(self, item: Item) -> None:
+        if item.setting is Setting.LOCAL_DNS:
+            return  # identity is the whole record, so there is nothing else to change
+        if item.setting is Setting.CNAMES:
+            current = (await self._current(item)) or item
+            await self.delete(current)
+            await self.create(item)
+            return
+        body = to_payload(item, await self.group_ids() if "groups" in item.fields else {})
+        path, params = self._item_path(item)
+        if item.setting is Setting.BLOCKLISTS:
+            body["type"] = item.key[1]
+        if item.setting is Setting.GROUPS:
+            body["name"] = item.key[0]
+        await self._request("PUT", path, params=params, json=body)
+
+    async def delete(self, item: Item) -> None:
+        if item.setting is Setting.GROUPS and item.key[0] == "Default":
+            raise PiholeError("the Default group cannot be deleted")
+        if item.setting is Setting.CNAMES:
+            item = (await self._current(item)) or item  # delete the record as stored, ttl included
+        path, params = self._item_path(item)
+        await self._request("DELETE", path, params=params)
+        if item.setting is Setting.CNAMES:
+            await self._await_ftl_restart()
+
+    async def _await_ftl_restart(self) -> None:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + RESTART_GRACE
+        while True:  # wait for FTL to go down; if it never does, there was no restart
+            try:
+                await self._http.get("/api/auth", headers=self._headers(), timeout=1)
+            except httpx.TransportError:
+                break
+            if loop.time() >= deadline:
+                return
+            await asyncio.sleep(0.1)
+        deadline = loop.time() + RESTART_TIMEOUT
+        while loop.time() < deadline:
+            await asyncio.sleep(0.25)
+            try:
+                await self._http.get("/api/auth", headers=self._headers(), timeout=1)
+                return
+            except httpx.TransportError:
+                pass
+        raise InstanceUnreachable(f"{self.name}: didn't come back after restarting for a CNAME")
+
+    async def _current(self, item: Item) -> Item | None:
+        names = {gid: name for name, gid in (await self.group_ids()).items()}
+        return normalise(item.setting, await self._raw(item.setting), names).get(item.key)
+
+    async def run_gravity(self, timeout: float = 600) -> None:
+        try:
+            async with self._http.stream(
+                "POST", "/api/action/gravity", headers=self._headers(), timeout=timeout
+            ) as resp:
+                if resp.status_code >= 400:
+                    raise PiholeError(f"{self.name}: gravity failed with HTTP {resp.status_code}")
+                tail: list[str] = []
+                async for line in resp.aiter_lines():
+                    tail = [*tail[-4:], line]
+        except httpx.TransportError as err:
+            raise PiholeError(
+                f"{self.name}: gravity did not finish ({type(err).__name__})"
+            ) from err
+        if any("[✗]" in line or "Error" in line for line in tail):
+            raise PiholeError(f"{self.name}: gravity failed: {tail[-1].strip()}")
+
+
+ClientFactory = Callable[[InstanceConfig], PiholeClient]

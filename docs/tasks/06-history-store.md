@@ -4,7 +4,7 @@
 SQLite storage for History and for each Instance's last-known state (see INTERFACES.md → history.py). Use the `sqlite3` stdlib module only, with no ORM.
 
 ## Files
-- `src/drift_catcher/history.py`
+- `src/plumb/history.py`
 - `tests/unit/test_history.py`
 - Read only: `items.py`, `diff.py` (for the `Status` type)
 

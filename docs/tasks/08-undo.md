@@ -4,7 +4,7 @@
 Undo a History entry by writing its `before` state back, but only when nothing has changed since. See INTERFACES.md → apply.py `undo_entry`. (Gravity runs are triggered by the Runner in task 10. This task only reports which Instances need them.)
 
 ## Files
-- `src/drift_catcher/apply.py` (add `undo_entry`)
+- `src/plumb/apply.py` (add `undo_entry`)
 - `tests/unit/test_undo.py`
 - Read only: `tests/fakes.py`, `history.py`, `items.py`
 

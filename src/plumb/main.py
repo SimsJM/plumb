@@ -1,0 +1,134 @@
+"""App factory and entry point."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import sys
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.sessions import SessionMiddleware
+from starlette.routing import Route
+
+from .auth import (
+    SESSION_COOKIE,
+    SESSION_MAX_AGE,
+    CsrfFailed,
+    LoginRequired,
+    login_required_response,
+)
+from .config import AppConfig, ConfigError, load_config, startup_warnings
+from .history import HistoryStore
+from .notify import Notifier
+from .runner import Runner
+
+log = logging.getLogger("plumb")
+STATIC = Path(__file__).parent / "web" / "static"
+
+
+def create_app(
+    cfg: AppConfig | None = None, runner: Runner | None = None, start_scheduler: bool = True
+) -> FastAPI:
+    cfg = cfg or load_config()
+    for warning in startup_warnings(cfg):
+        log.warning(warning)
+    if runner is None:
+        history = HistoryStore(cfg.database)
+        runner = Runner(cfg, history, Notifier(cfg.notifications, cfg.public_url))
+
+    mcp = None
+    mcp_app = None
+    if cfg.mcp_token:
+        from .mcp_server import build_mcp, mcp_asgi_app
+
+        mcp = build_mcp(cfg, runner)
+        mcp_app = mcp_asgi_app(mcp, cfg.mcp_token.get_secret_value())
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        task = asyncio.create_task(runner.run_forever()) if start_scheduler else None
+        async with contextlib.AsyncExitStack() as stack:
+            if mcp is not None:
+                await stack.enter_async_context(mcp.session_manager.run())
+            yield
+        if task:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    app = FastAPI(title="Plumb", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.cfg = cfg
+    app.state.runner = runner
+    app.state.history = runner.history
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=cfg.secret_key.get_secret_value(),
+        session_cookie=SESSION_COOKIE,
+        same_site="strict",
+        https_only=bool(cfg.public_url and cfg.public_url.startswith("https://")),
+        max_age=SESSION_MAX_AGE,
+    )
+
+    @app.exception_handler(LoginRequired)
+    async def _login(request: Request, exc: LoginRequired):
+        return login_required_response(request)
+
+    @app.exception_handler(CsrfFailed)
+    async def _csrf(request: Request, exc: CsrfFailed):
+        return error_page(request, 403, "The form expired", "Reload the page and try again.")
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_error(request: Request, exc: StarletteHTTPException):
+        if request.url.path.startswith(("/mcp", "/static", "/healthz")):
+            return await http_exception_handler(request, exc)  # machine clients keep JSON
+        if exc.status_code == 404:
+            detail = exc.detail if exc.detail != "Not Found" else "There's no page at this address."
+            response = error_page(request, 404, "Not found", detail)
+        elif exc.status_code == 405:
+            response = error_page(
+                request,
+                405,
+                "Nothing to show here",
+                "This address only takes a form. Go back and use the button on the page.",
+            )
+        else:
+            response = error_page(request, exc.status_code, "That didn't work", str(exc.detail))
+        response.headers.update(exc.headers or {})
+        return response
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon():  # browsers ask for this path before reading the page's <link>
+        return RedirectResponse("/static/favicon.svg", status_code=301)
+
+    @app.get("/healthz")
+    async def healthz():
+        return {"status": "ok"}
+
+    if mcp_app is not None:
+        app.router.routes.append(Route("/mcp", endpoint=mcp_app, methods=["GET", "POST", "DELETE"]))
+
+    from .web.routes import error_page, router
+
+    app.include_router(router)
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    return app
+
+
+def run() -> None:
+    import uvicorn
+
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per Pi-hole request is noise
+    try:
+        cfg = load_config()
+    except ConfigError as err:
+        print(f"Plumb can't start: {err}", file=sys.stderr)
+        sys.exit(2)
+    uvicorn.run(create_app(cfg), host=cfg.bind, port=cfg.port, proxy_headers=True)

@@ -20,7 +20,7 @@ Prove the whole thing works against **real** Pi-hole v6 containers, and fix any 
   - Runs `docker compose up -d` and polls `/api/auth` until it responds (timeout 120s).
   - Builds an `AppConfig` with `verify_tls: false` for both.
   - Runs `docker compose down -v` at the end.
-- **Skip all tests** unless the env var `DRIFT_INTEGRATION=1` is set.
+- **Skip all tests** unless the env var `PLUMB_INTEGRATION=1` is set.
 
 ## The end-to-end test
 Use the real `PiholeClient`, `Runner`, `HistoryStore` (on `tmp_path`) and a recording fake `send` for notifications.
@@ -47,10 +47,10 @@ Use the real `PiholeClient`, `Runner`, `HistoryStore` (on `tmp_path`) and a reco
 
 ## CI
 - Add an `integration` job on `ubuntu-latest` that needs `test`.
-- It runs `DRIFT_INTEGRATION=1 uv run pytest tests/integration -m integration`.
+- It runs `PLUMB_INTEGRATION=1 uv run pytest tests/integration -m integration`.
 - Timeout: 15 minutes.
 
 ## Done when
-- `DRIFT_INTEGRATION=1 uv run pytest tests/integration` passes locally.
+- `PLUMB_INTEGRATION=1 uv run pytest tests/integration` passes locally.
 - `docs/API-NOTES.md` lists every correction you made (or says "no differences found").
 - The unit tests still pass.

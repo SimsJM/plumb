@@ -1,0 +1,3 @@
+# StatusBadge
+
+A pill that gives an Item's or Instance's state in words: In step, Drift, Conflict, Unreachable, or the kind of Drift (Missing, Extra, Different). It uses the `-ink` on `-soft` pair for that state, with `label` type and `radius-full`. Primary and Replica role badges use `primary-ink` on `primary-soft`, or `ink-muted` on `surface`. Stale and Rebuilding use `ink-muted` on `surface`, with a line of help text next to them, because they're passing states rather than problems. The Primary shows no status while it answers: In step is a Replica state. Always use the word, never just a coloured dot.

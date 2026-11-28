@@ -1,0 +1,16 @@
+# Copy to docker-compose.yml, and copy config.example.yml to config.yml and .env.example to .env.
+services:
+  plumb:
+    image: ghcr.io/OWNER/plumb:latest   # or comment out and use `build: .`
+    # build: .
+    container_name: plumb
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      # Localhost only by default. To reach it from your LAN, put an authenticating reverse
+      # proxy in front, or change this to "8080:8080" with auth: builtin.
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./config.yml:/config/config.yml:ro
+      - ./data:/data
+      - ./certs:/certs:ro

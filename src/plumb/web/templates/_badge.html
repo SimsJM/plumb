@@ -1,0 +1,6 @@
+{% macro status_badge(status) -%}
+<span class="badge badge-{{ STATUS_CLASS.get(status, 'neutral') }}">{{ STATUS_WORDS.get(status, status) }}</span>
+{%- endmacro %}
+{% macro role_badge(is_primary) -%}
+{% if is_primary %}<span class="badge badge-primary">Primary</span>{% else %}<span class="badge badge-neutral">Replica</span>{% endif %}
+{%- endmacro %}

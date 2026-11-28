@@ -1,0 +1,16 @@
+<!-- @dsCard group="Review" height=200 -->
+<!doctype html><html><head><meta charset="utf-8"><title>DriftRow</title><style>html,body{margin:0}body{background:var(--surface);color:var(--ink);font-family:var(--font-sans);font-size:14px;line-height:20px;padding:var(--space-3)}
+.box{background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-md);box-shadow:var(--shadow-box);overflow-x:auto}
+h3{margin:0;padding:var(--space-2) var(--space-3);font-size:18px;line-height:24px;font-weight:600;border-bottom:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;min-width:640px}th,td{padding:var(--space-2);text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:12px;line-height:16px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-muted)}
+code{font:13px/20px var(--font-mono)}.pc{background:var(--primary-soft)}.ch{background:var(--drift-soft)}.mi{color:var(--ink-muted);font-style:italic}
+.s{font:600 12px/16px var(--font-sans);letter-spacing:.04em;text-transform:uppercase;padding:2px 8px;border-radius:var(--radius-full);white-space:nowrap}
+.dr{color:var(--drift-ink);background:var(--drift-soft)}.cf{color:var(--conflict-ink);background:var(--conflict-soft)}
+.b{font:600 13px/18px var(--font-sans);padding:4px 10px;border-radius:var(--radius-md);border:1px solid var(--line);background:var(--surface-raised);color:var(--ink)}
+.p{background:var(--primary-strong);border-color:var(--primary-strong);color:var(--on-fill)}.b:disabled{background:var(--surface);color:var(--ink-muted)}.a{display:flex;gap:var(--space-1)}
+</style></head><body><div class="box"><h3>Blocklists</h3><table>
+<tr><th>Item</th><th>Primary · pihole-1</th><th>pihole-2</th><th>pihole-3</th><th>State</th><th></th></tr>
+<tr><td><code>https://big.oisd.nl/</code></td><td class="pc">enabled</td><td class="ch mi">Missing</td><td>enabled</td><td><span class="s dr">Drift</span></td><td class="a"><button class="b p">Revert</button><button class="b">Promote</button></td></tr>
+<tr><td><code>https://adaway.org/hosts.txt</code></td><td class="pc">enabled</td><td class="ch">disabled</td><td class="ch">group: kids</td><td><span class="s cf">Conflict</span></td><td class="a"><button class="b p">Revert</button><button class="b" disabled>Promote</button></td></tr>
+</table></div></body></html>

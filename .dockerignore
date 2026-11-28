@@ -1,0 +1,17 @@
+.git
+.github
+.venv
+.pytest_cache
+.ruff_cache
+**/__pycache__
+**/.DS_Store
+tests
+docs
+scripts
+*.db
+*.db-*
+.env
+config.yml
+data
+certs
+deploy

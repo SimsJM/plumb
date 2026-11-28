@@ -1,0 +1,21 @@
+{
+  "groups": [
+    {"id": 0, "name": "Default", "enabled": true, "comment": "The default group", "date_added": 1},
+    {"id": 3, "name": "kids", "enabled": true, "comment": null, "date_added": 2}
+  ],
+  "lists": [
+    {"id": 1, "address": "https://big.oisd.nl/", "type": "block", "enabled": true, "comment": null,
+     "groups": [3, 0], "number": 12345, "status": 2, "date_updated": 99}
+  ],
+  "domains": [
+    {"id": 7, "domain": "(^|\\.)Ads\\.example\\.com$", "unicode": "(^|\\.)Ads\\.example\\.com$",
+     "type": "deny", "kind": "regex", "enabled": true, "comment": "", "groups": [0]},
+    {"id": 8, "domain": "tracker.example.com", "type": "deny", "kind": "exact", "enabled": false,
+     "comment": "noisy", "groups": [0, 99]}
+  ],
+  "clients": [
+    {"id": 2, "client": "192.168.50.0/24", "name": null, "comment": "kids devices", "groups": [3]}
+  ],
+  "hosts": [" 192.168.50.10   NAS.lan "],
+  "cnameRecords": ["Files.lan,NAS.lan", "web.lan,nas.lan,300"]
+}

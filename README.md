@@ -1,0 +1,261 @@
+<p align="center">
+  <img src="src/plumb/web/static/favicon.svg" alt="" width="72" height="72">
+</p>
+
+<h1 align="center">plumb</h1>
+
+<p align="center"><strong>Every Pi-hole, checked against one true Primary.</strong></p>
+
+<p align="center">
+  <a href="https://github.com/SimsJM/plumb/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/SimsJM/plumb/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-blue"></a>
+  <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-blue">
+  <img alt="Pi-hole v6" src="https://img.shields.io/badge/Pi--hole-v6-blue">
+</p>
+
+Plumb watches two or more Pi-hole v6 Instances. One is the **Primary**, the source of truth where you make your edits. The others are **Replicas**. On a schedule, Plumb runs a **Check**: it compares every Replica with the Primary Item by Item and shows each difference as **Drift**. You review it, then either **Revert** the Replica to match the Primary or **Promote** the Replica's version to the Primary. Every change is kept in a **History**, and any entry can be undone.
+
+Plumb compares blocklists, domain rules, groups, clients, local DNS records and CNAME records. It never touches host settings such as interfaces, DHCP, upstream DNS servers or the web server.
+
+## Contents
+
+- [Features](#features)
+- [Requirements](#requirements)
+- [Quick start](#quick-start)
+- [Pi-hole setup](#pi-hole-setup)
+- [Deploying on Proxmox](#deploying-on-proxmox)
+- [Configuration](#configuration)
+- [Operations](#operations): upgrading, backups, rollback, monitoring
+- [Notifications](#notifications)
+- [Agents (MCP)](#agents-mcp)
+- [Security](#security)
+- [Troubleshooting](#troubleshooting)
+- [Development](#development)
+- [Roadmap](#roadmap)
+- [Licence](#licence)
+
+## Features
+
+- **Review before anything changes.** The Drift view shows the Primary and Replica values side by side, with the changed fields highlighted. Nothing is written until you choose.
+- **No disruption to DNS.** Plumb writes only the Items you select, through Pi-hole's REST API. It doesn't import a Teleporter backup, so DNS isn't restarted, web sessions stay logged in, and gravity is rebuilt only when a blocklist changed. See [ADR 0001](docs/adr/0001-item-level-api-apply.md).
+- **Conflicts are caught.** If two Replicas changed the same Item in different ways, Plumb marks it as a Conflict and allows only Revert.
+- **History with Undo.** Every Revert, Promote and Undo is recorded with the Item's state before and after. Undo won't overwrite anything that has changed since.
+- **Honest results on slow networks.** If a Pi-hole makes a change but answers too late, Plumb reads the Item back before recording the outcome, so History matches what really happened.
+- **Notifications when something changes,** not on every Check: when Drift appears or clears, when an Instance stops or starts answering, and when a gravity rebuild fails. Delivery goes through [Apprise](https://github.com/caronc/apprise), so Gotify, ntfy, Discord, Home Assistant and about 100 other services work.
+- **Agent-ready.** A built-in [MCP](https://modelcontextprotocol.io) server lets an AI agent run Checks and read Drift. Writes are off by default.
+- **Small and self-contained.** One container using about 60 MB of RAM, with SQLite storage. It runs as a non-root user, and the fonts are bundled so the UI works offline.
+
+### Why not Nebula Sync?
+
+[Nebula Sync](https://github.com/lovelaze/nebula-sync) is good at copying one Pi-hole onto another on a timer. Plumb is for when you want to see each difference and decide what to do with it, without restarting DNS.
+
+## Requirements
+
+- Two or more Pi-hole **v6** Instances, each with an app password (see [Pi-hole setup](#pi-hole-setup)).
+- Docker with Compose v2, on a machine that **isn't** one of the Pi-holes, so Plumb keeps working when one of them is down.
+- Network access from Plumb to each Pi-hole's web port (443, or 80 with `allow_insecure_http`).
+
+## Quick start
+
+```bash
+git clone https://github.com/SimsJM/plumb.git && cd plumb
+cp config.example.yml config.yml                  # list your Instances
+cp .env.example .env                              # passwords and the secret key
+cp docker-compose.example.yml docker-compose.yml
+docker compose up -d --build
+```
+
+Open <http://127.0.0.1:8080> and log in with `PLUMB_ADMIN_PASSWORD`. The first Check runs on startup, and then every `check_interval_seconds`.
+
+A minimal `config.yml`:
+
+```yaml
+primary:
+  name: pihole-1
+  url: https://192.168.1.2
+  password_env: PIHOLE_1_PASSWORD
+
+replicas:
+  - name: pihole-2
+    url: https://192.168.1.3
+    password_env: PIHOLE_2_PASSWORD
+```
+
+Each tagged release also publishes a multi-arch image (`linux/amd64`, `linux/arm64`) to `ghcr.io/simsjm/plumb`. To use it, set `image:` in the compose file and drop `--build`.
+
+## Pi-hole setup
+
+1. **Create an app password on each Pi-hole.** Open **Settings → Web interface / API**, switch to **Expert** mode and click **Configure app password**. Copy the password, then click **Enable new app password**: until you do, it isn't active. Put it in `.env` under the name given by that Instance's `password_env`.
+2. **Allow config writes where they're needed.** Local DNS and CNAME records are part of Pi-hole's config, and an app password can change them only when `webserver.api.app_sudo` is on (**Settings → All settings → Webserver and API**).
+   - Turn it on for every Replica, so Reverts of these records work.
+   - On the Primary it matters only for Promote and Undo. Leave it off there if an agent shares the Primary's app password, so the agent can't change Pi-hole's config.
+3. **Use HTTPS.** Pi-hole serves a self-signed certificate. To trust it, copy the certificate part of `/etc/pihole/tls.pem` from the Pi-hole into `./certs/` and set `ca_cert: /certs/<name>.pem`. Setting `verify_tls: false` also works, but Plumb logs a warning on every start.
+
+## Deploying on Proxmox
+
+1. **Create an LXC container.** In the Proxmox UI, choose **Create CT** with a Debian 12 template, unprivileged, 1 core, 512 MB RAM and 4 GB disk. Under **Options → Features**, tick **nesting** and **keyctl**, which Docker needs inside LXC. Or, from the host shell:
+   ```bash
+   pveam update && pveam available | grep debian-12      # then: pveam download local <name>
+   pct create 120 local:vztmpl/<debian-12-standard ... .tar.zst> \
+     --hostname plumb --cores 1 --memory 512 --rootfs local-lvm:4 \
+     --net0 name=eth0,bridge=vmbr0,ip=dhcp --unprivileged 1 --features nesting=1,keyctl=1
+   pct start 120 && pct enter 120
+   ```
+2. **Install Docker** inside the container:
+   ```bash
+   apt update && apt install -y curl git && curl -fsSL https://get.docker.com | sh
+   ```
+3. **Run Plumb** using the [quick start](#quick-start).
+4. **Reach it from your LAN.** Either put it behind your reverse proxy, or change the port mapping to `"8080:8080"` and keep `auth: builtin`. Set `public_url` so notifications link back to Plumb.
+5. **Give the container a fixed address,** either a static IP or a DHCP reservation, so bookmarks and dashboard links keep working.
+
+If a Proxmox upgrade ever breaks Docker inside LXC, the same compose file works unchanged on a small Debian VM.
+
+### Deploying on every push to main
+
+CI's `deploy` job runs after `test`, `integration` and `image` pass on a push to `main`. It runs on a self-hosted runner labelled `plumb-deploy` on the same network as the Plumb container, and connects to it with `ssh plumb-ct "$GITHUB_SHA"`. On the container, that key is locked to a forced command that runs [`deploy/plumb-deploy.sh`](deploy/plumb-deploy.sh). That script only deploys the commit if it's the current tip of `main`. It then backs up the database, tags the running image as `plumb:prev`, unpacks the commit over the tracked files and rebuilds. If `/healthz` doesn't answer within a minute, it rolls back to `plumb:prev`.
+
+To set up the container's side:
+
+```bash
+install -m 755 deploy/plumb-deploy.sh /usr/local/bin/plumb-deploy
+# in /root/.ssh/authorized_keys, with the runner's public key:
+restrict,command="/usr/local/bin/plumb-deploy \"$SSH_ORIGINAL_COMMAND\"" ssh-ed25519 AAAA... plumb-runner
+```
+
+The runner needs an SSH `Host plumb-ct` entry pointing at the container. The installed script doesn't update itself, so after changing `deploy/`, install it again. Because the repo is public, set **Settings → Actions → General → Fork pull request workflows** to require approval for all external contributors. Otherwise a fork's pull request could run on the self-hosted runner.
+
+## Configuration
+
+All settings live in `config.yml`, and secrets live only in environment variables. Plumb checks both on startup and exits with a message that names the bad field. Instances are configured here: they can't yet be added in the UI (see the [roadmap](docs/ROADMAP.md)).
+
+| Key | Default | What it does |
+|---|---|---|
+| `check_interval_seconds` | `300` | How often a Check runs. Checks only read, so every 5 minutes is cheap. |
+| `bind` / `port` | `127.0.0.1` / `8080` | Where Plumb listens. The Docker image sets `PLUMB_BIND=0.0.0.0`, and the compose port mapping controls exposure. |
+| `public_url` | none | Used for links in notifications. An `https://` URL also marks the session cookie as Secure. |
+| `auth` | `builtin` | `builtin` is Plumb's own login. `none` is only for use behind an authenticating reverse proxy, and logs a warning. |
+| `database` | `/data/plumb.db` | The SQLite file holding History and Instance state. |
+| `primary`, `replicas[]` | | Each takes `name`, `url` and `password_env`, plus optional `ca_cert`, `verify_tls` and `allow_insecure_http`. |
+| `notifications.urls` | `[]` | Apprise URLs. |
+| `notifications.events.*` | all `true` | Switches for `drift_found`, `drift_cleared`, `instance_unreachable`, `instance_recovered` and `gravity_failed`. |
+| `mcp.allow_writes` | `false` | Lets agents Revert, Promote and Undo through `/mcp`. |
+
+| Environment variable | |
+|---|---|
+| `PLUMB_SECRET_KEY` | Required. Signs session cookies. |
+| `PLUMB_ADMIN_PASSWORD` | Required when `auth: builtin`. |
+| `PLUMB_CONFIG` | The config path. Defaults to `/config/config.yml`. |
+| `PLUMB_BIND` | Overrides `bind`. |
+| `PLUMB_MCP_TOKEN` | Optional. Turns on `/mcp` for agents. |
+| *each `password_env`* | That Instance's Pi-hole app password. |
+
+Plumb reads `.env` only when its container is created. After changing it, run `docker compose up -d --force-recreate`.
+
+## Operations
+
+### Upgrading
+
+```bash
+git pull && docker compose up -d --build        # from source
+docker compose pull && docker compose up -d     # from the published image
+```
+
+Your config, `.env` and database are kept across upgrades. Plumb creates any missing database tables on startup. Back up the database first (see below).
+
+### Backups
+
+Everything worth keeping is in `config.yml`, `.env` and `data/plumb.db`. The database runs in WAL mode, so don't copy the file while Plumb is running. Use SQLite's own backup from inside the container instead:
+
+```bash
+docker exec plumb python -c "import sqlite3; sqlite3.connect('/data/plumb.db').backup(sqlite3.connect('/data/plumb.db.bak'))"
+```
+
+### Rollback
+
+Before upgrading from source, tag the running image so you can go back to it:
+
+```bash
+docker tag plumb:local plumb:prev               # before the upgrade
+docker tag plumb:prev plumb:local && docker compose up -d   # to roll back
+```
+
+### Monitoring
+
+- `GET /healthz` returns `{"status":"ok"}` without logging in. Use it for dashboard status dots and uptime monitors. It answers `GET` only, so a monitor that sends `HEAD` will see a 405.
+- The image has a Docker `HEALTHCHECK` built in, so `docker ps` shows whether Plumb is healthy.
+- The logs (`docker compose logs plumb`) record each skipped Check and each unreachable Instance with the reason, for example `Replica unreachable: pihole-2: ReadTimeout`.
+
+## Notifications
+
+```yaml
+notifications:
+  urls:
+    - gotify://gotify.lan/AbCdEf123                 # Gotify app token
+    - ntfy://ntfy.sh/my-plumb-topic                 # ntfy topic
+    - discord://WEBHOOK_ID/WEBHOOK_TOKEN            # Discord webhook
+    - hassio://homeassistant.lan/LONG_LIVED_TOKEN   # Home Assistant
+```
+
+## Agents (MCP)
+
+Plumb includes an [MCP](https://modelcontextprotocol.io) server, so an AI agent can look after your Pi-holes. It's served at `/mcp` on the same port, over streamable HTTP, and shares the UI's lock, History and notifications.
+
+- **Switch it on** by setting `PLUMB_MCP_TOKEN` (at least 24 characters). Without it, `/mcp` doesn't exist.
+- **Read tools are always available:** `get_status`, `run_check`, `list_drift` and `list_history`.
+- **Write tools appear only with `mcp.allow_writes: true`:** `revert`, `promote` and `undo`. Agents follow the same rules as the UI: a Conflict can't be promoted, and anything that changed since the last Check is skipped. Every change is recorded in History with the actor `agent`, so you can undo it in the UI.
+
+To connect Claude Code:
+
+```bash
+claude mcp add --transport http plumb http://plumb.lan:8080/mcp \
+  --header "Authorization: Bearer $PLUMB_MCP_TOKEN"
+```
+
+Any other MCP client, including a Hermes agent, needs the same two things: the URL `http://<plumb>:8080/mcp` and the header `Authorization: Bearer <token>`. Clients that only speak stdio can use a bridge: `npx mcp-remote http://<plumb>:8080/mcp --header "Authorization: Bearer <token>"`.
+
+## Security
+
+- Plumb holds app passwords with write access to your DNS, so treat access to Plumb as access to your Pi-holes.
+- By default Plumb listens on localhost only. `auth: none` is safe only behind an authenticating proxy.
+- Every POST needs a CSRF token, and the session cookie is `HttpOnly` and `SameSite=Strict`.
+- The container runs as uid 10001, not root.
+- When `allow_writes` is on, the MCP token has the same power as the admin password. Keep it in `.env`, and serve Plumb over HTTPS through your proxy if agents reach it across the network.
+- Using plain `http://` to reach a Pi-hole needs `allow_insecure_http: true`, because otherwise the app password would cross your network unencrypted.
+- If a Pi-hole has no API password at all, Plumb still works with it, but logs a warning on every Check: anyone on your network can change that Pi-hole.
+
+To report a vulnerability, open a private [security advisory](https://github.com/SimsJM/plumb/security/advisories/new) rather than a public issue.
+
+## Troubleshooting
+
+| What you see | What it means and what to do |
+|---|---|
+| `Check skipped: Primary <name>: authentication failed` | The Primary rejected its app password. Make sure you clicked **Enable new app password** after creating it, that the right password is under the right `password_env`, and then run `docker compose up -d --force-recreate`. |
+| `Replica unreachable: <name>: ReadTimeout` | The Replica answered too slowly (Plumb waits 10 seconds). Check the load on the machine it runs on, because a busy host slows every container on it. |
+| A Revert says `<name> unreachable (ReadTimeout)` | The write timed out, and when Plumb read the Item back it hadn't changed. Run the Check again. If the change landed after all, the Drift will be gone. |
+| A Drift keeps coming back after a Revert | Something else is writing to that Replica, such as Teleporter, Nebula Sync or a person in the Pi-hole UI. Make edits only on the Primary. |
+| Reverting a local DNS or CNAME record fails with a permissions error | Turn on `webserver.api.app_sudo` on that Pi-hole (see [Pi-hole setup](#pi-hole-setup)). |
+| Plumb exits on startup | The last log line names the bad config field or the missing environment variable. |
+
+## Development
+
+```bash
+uv sync
+uv run pytest                                          # unit tests
+uv run ruff check . && uv run ruff format --check .
+PLUMB_INTEGRATION=1 uv run pytest tests/integration    # needs Docker: two real Pi-holes
+```
+
+CI runs the lint checks, the unit tests, the integration tests against two real Pi-hole containers, and an image build check on every pull request and every push to `main`. Pushing a `v*` tag publishes the image to GHCR.
+
+UI colours, type and spacing come from [`docs/design-system/`](docs/design-system/README.md). After editing `tokens.json`, run `uv run python scripts/build_tokens_css.py`.
+
+Design docs: [glossary](GLOSSARY.md) · [spec](docs/SPEC.md) · [API notes](docs/API-NOTES.md) · [ADRs](docs/adr/).
+
+## Roadmap
+
+Next up (v0.2): Auto-revert switched on per Replica, a History retention period, and managing Instances in the UI. See [ROADMAP.md](docs/ROADMAP.md) for the details.
+
+## Licence
+
+[MIT](LICENSE)

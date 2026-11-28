@@ -1,13 +1,13 @@
-# Drift Catcher
+# Plumb
 
-Drift Catcher keeps several Pi-hole instances showing the same blocking behaviour. It detects where they differ, and a person reviews each difference and resolves it.
+Plumb keeps several Pi-hole instances showing the same blocking behaviour. It detects where they differ, and a person reviews each difference and resolves it.
 
 ## Language
 
 ### Instances
 
 **Instance**:
-One Pi-hole server that Drift Catcher watches.
+One Pi-hole server that Plumb watches.
 _Avoid_: node, server, host
 
 **Primary**:
@@ -41,6 +41,10 @@ _Avoid_: scan, sync, poll
 **Drift**:
 An Item that is missing, extra or different on a Replica compared with the Primary.
 _Avoid_: diff, mismatch, out-of-sync
+
+**In step**:
+The state of a Replica with no Drift.
+_Avoid_: in sync, synced, healthy
 
 **Conflict**:
 Drift on the same Item that differs between two or more Replicas.

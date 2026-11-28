@@ -4,7 +4,7 @@
 Pure comparison logic: find the Drift between a Replica and the Primary, and mark Conflicts (see INTERFACES.md → diff.py). No network and no I/O.
 
 ## Files
-- `src/drift_catcher/diff.py`
+- `src/plumb/diff.py`
 - `tests/unit/test_diff.py`
 - Read only: `items.py`
 

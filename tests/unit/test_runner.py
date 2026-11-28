@@ -1,0 +1,108 @@
+import asyncio
+
+import pytest
+from fakes import FakePihole, bl, dom, fake_factory, make_config
+from fastapi.testclient import TestClient
+
+from plumb.config import NotificationsConfig
+from plumb.history import HistoryStore
+from plumb.items import Setting
+from plumb.main import create_app
+from plumb.notify import Notifier
+from plumb.runner import Runner
+
+
+@pytest.fixture
+def env(tmp_path):
+    cfg = make_config(tmp_path, replicas=("ph2", "ph3"))
+    fakes = {n: FakePihole(n) for n in ("ph1", "ph2", "ph3")}
+    sent = []
+    notifier = Notifier(
+        NotificationsConfig(urls=["json://x"]), None, send=lambda t, b: sent.append(t)
+    )
+    runner = Runner(cfg, HistoryStore(tmp_path / "h.db"), notifier, fake_factory(fakes))
+    return runner, fakes, sent
+
+
+async def test_check_statuses_and_drift_found_once(env):
+    runner, fakes, sent = env
+    fakes["ph1"].put(bl("a"))
+    fakes["ph3"].put(bl("a"))
+    result = await runner.check()
+    assert result.statuses == {"ph1": "ok", "ph2": "drift", "ph3": "ok"}
+    assert [d.key for d in result.drift["ph2"]] == [("a", "block")]
+    assert sent == ["Plumb: ph2 has Drift"]
+    await runner.check()
+    assert sent == ["Plumb: ph2 has Drift"]
+
+
+async def test_unreachable_then_recovered(env):
+    runner, fakes, sent = env
+    await runner.check()
+    fakes["ph2"].unreachable = True
+    assert (await runner.check()).statuses["ph2"] == "unreachable"
+    await runner.check()
+    fakes["ph2"].unreachable = False
+    await runner.check()
+    assert sent == ["Plumb: ph2 is unreachable", "Plumb: ph2 is reachable again"]
+
+
+async def test_primary_unreachable_makes_replicas_stale(env):
+    runner, fakes, _ = env
+    fakes["ph1"].put(bl("a"))
+    await runner.check()
+    fakes["ph1"].unreachable = True
+    result = await runner.check()
+    assert not result.primary_reachable
+    assert result.statuses == {"ph1": "unreachable", "ph2": "stale", "ph3": "stale"}
+    assert len(result.drift["ph2"]) == 1
+
+
+async def test_revert_clears_drift_and_runs_gravity(env):
+    runner, fakes, sent = env
+    fakes["ph1"].put(bl("a"))
+    fakes["ph3"].put(bl("a"))
+    await runner.check()
+    results = await runner.apply("revert", "ph2", [(Setting.BLOCKLISTS, ("a", "block"))], "admin")
+    assert results[0].ok
+    await runner.wait_for_gravity()
+    assert ("gravity",) in fakes["ph2"].calls
+    assert sent[-1] == "Plumb: ph2 is in step"
+    assert runner.rebuilding == set()
+
+
+async def test_gravity_failure_notifies(env):
+    runner, fakes, sent = env
+    fakes["ph1"].put(bl("a"))
+    fakes["ph2"].gravity_error = "ph2: gravity failed"
+    await runner.check()
+    await runner.apply("revert", "ph2", [(Setting.BLOCKLISTS, ("a", "block"))], "admin")
+    await runner.wait_for_gravity()
+    assert "Plumb: ph2 gravity rebuild failed" in sent
+
+
+async def test_checks_do_not_overlap(env):
+    runner, fakes, _ = env
+    fakes["ph1"].put(dom("x.com"))
+    original = fakes["ph1"].snapshot
+    active = 0
+    peak = 0
+
+    async def slow_snapshot():
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0.01)
+        active -= 1
+        return await original()
+
+    fakes["ph1"].snapshot = slow_snapshot
+    await asyncio.gather(runner.check(), runner.check(), runner.check())
+    assert peak == 1
+
+
+def test_create_app_serves_healthz(env):
+    runner, _, _ = env
+    app = create_app(runner.cfg, runner=runner, start_scheduler=False)
+    with TestClient(app) as client:
+        assert client.get("/healthz").json() == {"status": "ok"}

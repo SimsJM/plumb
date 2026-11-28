@@ -1,0 +1,177 @@
+"""Ties the modules together: scheduled Checks, Apply and Undo under one lock, gravity."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import UTC, datetime
+
+from .apply import ItemResult, Selection, apply_action, undo_entry
+from .config import AppConfig
+from .diff import CheckResult, Drift, Status, compare, fingerprint, mark_conflicts
+from .history import HistoryStore, InstanceState
+from .notify import Notifier, drift_summary, transitions
+from .pihole import ClientFactory, InstanceUnreachable, PiholeClient, PiholeError
+
+log = logging.getLogger(__name__)
+
+
+class Runner:
+    def __init__(
+        self,
+        cfg: AppConfig,
+        history: HistoryStore,
+        notifier: Notifier,
+        client_factory: ClientFactory = PiholeClient,
+    ):
+        self.cfg = cfg
+        self.history = history
+        self.notifier = notifier
+        self.client_factory = client_factory
+        self.latest: CheckResult | None = None
+        self.rebuilding: set[str] = set()
+        self._lock = asyncio.Lock()
+        self._tasks: set[asyncio.Task] = set()
+
+    # -- Check -------------------------------------------------------------------
+
+    async def check(self) -> CheckResult:
+        async with self._lock:
+            return await self._check()
+
+    async def _snapshot(self, name: str):
+        async with self.client_factory(self.cfg.instance(name)) as client:
+            return await client.snapshot()
+
+    async def _check(self) -> CheckResult:
+        now = datetime.now(UTC)
+        primary = self.cfg.primary.name
+        try:
+            p_snap = await self._snapshot(primary)
+        except (InstanceUnreachable, PiholeError) as err:
+            log.warning("Check skipped: Primary %s", err)
+            prev_drift = self.latest.drift if self.latest else {}
+            result = CheckResult(
+                at=now,
+                primary_reachable=False,
+                statuses={primary: "unreachable", **{r.name: "stale" for r in self.cfg.replicas}},
+                drift={r.name: prev_drift.get(r.name, []) for r in self.cfg.replicas},
+            )
+            self._record_state(primary, "unreachable", None, now)
+            self.latest = result
+            return result
+
+        drift: dict[str, list[Drift]] = {}
+        unreachable: set[str] = set()
+        for rep in self.cfg.replicas:
+            try:
+                drift[rep.name] = compare(p_snap, rep.name, await self._snapshot(rep.name))
+            except (InstanceUnreachable, PiholeError) as err:
+                log.warning("Replica unreachable: %s", err)
+                drift[rep.name] = []
+                unreachable.add(rep.name)
+        drift = mark_conflicts(drift)
+
+        statuses: dict[str, Status] = {primary: "ok"}
+        for rep in self.cfg.replicas:
+            if rep.name in unreachable:
+                statuses[rep.name] = "unreachable"
+            else:
+                statuses[rep.name] = "drift" if drift[rep.name] else "ok"
+
+        self._record_state(primary, "ok", "", now)
+        for rep in self.cfg.replicas:
+            status = statuses[rep.name]
+            fp = None if status == "unreachable" else fingerprint(drift[rep.name])
+            self._record_state(rep.name, status, fp, now, drift[rep.name])
+
+        for name in self.rebuilding:
+            if statuses.get(name) in ("ok", "drift"):
+                statuses[name] = "rebuilding"
+        self.latest = CheckResult(now, True, statuses, drift)
+        return self.latest
+
+    def _record_state(
+        self,
+        name: str,
+        status: Status,
+        fp: str | None,
+        at: datetime,
+        drift: list[Drift] | None = None,
+    ) -> None:
+        prev = self.history.get_state(name)
+        if fp is None:  # unreachable: keep the last reachable fingerprint and time as the baseline
+            fp = prev.drift_fingerprint if prev else ""
+            at = prev.last_check_at if prev else None
+        new = InstanceState(name, status, fp, at)
+        for event in transitions(prev, new):
+            if event in ("drift_found", "drift_cleared"):
+                body = f"{name}: {drift_summary(drift or [])}"
+            elif event == "instance_unreachable":
+                body = f"{name} didn't answer. Check that its API is reachable."
+            else:
+                body = f"{name} is answering again."
+            self.notifier.emit(event, name, body)
+        self.history.set_state(new)
+
+    # -- Apply / Undo --------------------------------------------------------------
+
+    async def apply(
+        self, action, replica: str, selected: Selection, actor: str
+    ) -> list[ItemResult]:
+        async with self._lock:
+            seen = {
+                (d.setting, d.key): d
+                for d in (self.latest.drift.get(replica, []) if self.latest else [])
+            }
+            results, gravity = await apply_action(
+                action, replica, selected, seen, self.cfg, self.history, self.client_factory, actor
+            )
+        self._start_gravity(gravity)
+        await self.check()
+        return results
+
+    async def undo(self, entry_id: int, actor: str) -> ItemResult:
+        async with self._lock:
+            result, gravity = await undo_entry(
+                entry_id, self.cfg, self.history, self.client_factory, actor
+            )
+        self._start_gravity(gravity)
+        await self.check()
+        return result
+
+    # -- gravity ---------------------------------------------------------------------
+
+    def _start_gravity(self, names: set[str]) -> None:
+        for name in names:
+            if name in self.rebuilding:
+                continue
+            self.rebuilding.add(name)
+            task = asyncio.create_task(self._gravity(name))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+
+    async def _gravity(self, name: str) -> None:
+        try:
+            async with self.client_factory(self.cfg.instance(name)) as client:
+                await client.run_gravity()
+        except (InstanceUnreachable, PiholeError) as err:
+            self.notifier.emit("gravity_failed", name, str(err))
+        finally:
+            self.rebuilding.discard(name)
+            if self.latest and self.latest.statuses.get(name) == "rebuilding":
+                self.latest.statuses[name] = "drift" if self.latest.drift.get(name) else "ok"
+
+    async def wait_for_gravity(self) -> None:
+        if self._tasks:
+            await asyncio.gather(*self._tasks, return_exceptions=True)
+
+    # -- schedule ----------------------------------------------------------------------
+
+    async def run_forever(self) -> None:
+        while True:
+            try:
+                await self.check()
+            except Exception:
+                log.exception("Check failed unexpectedly")
+            await asyncio.sleep(self.cfg.check_interval_seconds)

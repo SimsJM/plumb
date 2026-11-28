@@ -1,0 +1,58 @@
+{% from "_badge.html" import status_badge, role_badge with context %}
+{% macro tile(kind, number, caption, count, href=None) -%}
+{% set cls = "tile tile-" ~ kind ~ (" tile-zero" if not count else "") %}
+{% if href and count %}<a class="{{ cls }}" href="{{ href }}">{% else %}<div class="{{ cls }}">{% endif %}
+<b>{{ number }}</b><span>{{ caption }}</span>
+{% if href and count %}</a>{% else %}</div>{% endif %}
+{%- endmacro %}
+<div id="instances" class="stack">
+  {% if latest %}<p class="visually-hidden" data-summary>{{ in_step }} of {{ cfg.replicas|length }} Replicas in step, {{ drift_total }} Drift, {{ conflict_total }} {{ "Conflict" if conflict_total == 1 else "Conflicts" }}{% if unreachable %}, {{ unreachable|join(", ") }} didn't answer{% endif %}.</p>{% endif %}
+  <section class="tiles" aria-label="Summary">
+    {{ tile("in-step", in_step ~ " / " ~ cfg.replicas|length,
+            "Replicas in step" ~ (" · " ~ unreachable|length ~ " unreachable" if unreachable else ""), latest) }}
+    {{ tile("drift", drift_total, "Drift" if drift_total == 1 else "Drifts", drift_total,
+            "/replicas/" ~ drift_link if drift_link else None) }}
+    {{ tile("conflict", conflict_total, "Conflict" if conflict_total == 1 else "Conflicts", conflict_total,
+            "/replicas/" ~ conflict_link if conflict_link else None) }}
+    {{ tile("check", latest.at.strftime("%H:%M") if latest else "—",
+            "Last Check (UTC)" if latest else "No Check yet", latest) }}
+  </section>
+
+  {% if not latest %}
+  <p class="notice">No Check has run yet.</p>
+  {% elif not latest.primary_reachable %}
+  <p class="notice notice-error" role="alert">{{ cfg.primary.name }} didn't answer, so the Check was skipped. Check that its API is reachable, then run the Check again. Replica results below are from the last good Check.</p>
+  {% endif %}
+  {% for name in unreachable %}
+  {% set seen = answered.get(name) %}
+  <p class="notice notice-unreachable" role="alert">{{ name }} didn't answer the {{ latest.at.strftime("%H:%M") }} Check{% if seen %} (last answered {{ seen.strftime("%Y-%m-%d %H:%M UTC") }}){% endif %}, so its Drift is unknown. Check that its API is reachable, then run the Check again.</p>
+  {% endfor %}
+
+  <section class="cards" aria-label="Instances">
+    {% for inst in [cfg.primary] + cfg.replicas %}
+    {% set is_primary = loop.first %}
+    {% set status = statuses.get(inst.name) %}
+    {% set count = drift.get(inst.name, [])|length %}
+    <article class="box card {% if is_primary %}card-primary{% endif %}">
+      <header class="card-head">
+        <h2 class="box-title">{{ inst.name }}</h2>
+        {{ role_badge(is_primary) }}
+      </header>
+      {# In step is a Replica state, so the Primary only shows a status when something is wrong #}
+      {% if not is_primary or status not in ("ok", None) %}
+      <p class="card-status">{{ status_badge(status) }}</p>
+      {% endif %}
+      {% if status in STATUS_HELP %}<p class="muted">{{ STATUS_HELP[status] }}</p>{% endif %}
+      <p class="muted"><code class="identity">{{ inst.url }}</code></p>
+      {% if status == "unreachable" %}
+      <p class="muted">Last answered: {{ answered[inst.name].strftime("%Y-%m-%d %H:%M UTC") if answered.get(inst.name) else "never" }}</p>
+      {% else %}
+      <p class="muted">Last Check: {{ latest.at.strftime("%Y-%m-%d %H:%M UTC") if latest else "never" }}</p>
+      {% endif %}
+      {% if not is_primary %}
+      <p><a href="/replicas/{{ inst.name }}">{% if count and status != "unreachable" %}Review {{ count }} Drift on {{ inst.name }}{% else %}Review {{ inst.name }}{% endif %}</a></p>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </section>
+</div>

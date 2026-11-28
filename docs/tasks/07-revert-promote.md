@@ -4,7 +4,7 @@
 Apply a user's selected Drift: **Revert** (make the Replica match the Primary) or **Promote** (make the Primary match the Replica). Record every Item in History. See INTERFACES.md → apply.py `apply_action`.
 
 ## Files
-- `src/drift_catcher/apply.py`
+- `src/plumb/apply.py`
 - `tests/fakes.py`: `FakePihole`, an in-memory stand-in for `PiholeClient`
 - `tests/unit/test_apply.py`
 - Read only: `config.py`, `items.py`, `pihole.py`, `diff.py`, `history.py`

@@ -1,0 +1,15 @@
+# Two real Pi-hole v6 containers for the integration tests. Bump the tag deliberately.
+x-pihole: &pihole
+  image: pihole/pihole:2025.04.0
+  environment:
+    TZ: UTC
+    FTLCONF_webserver_api_password: testpass
+    FTLCONF_dns_listeningMode: all
+
+services:
+  primary:
+    <<: *pihole
+    ports: ["127.0.0.1:18443:443"]
+  replica:
+    <<: *pihole
+    ports: ["127.0.0.1:28443:443"]

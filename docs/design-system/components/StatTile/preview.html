@@ -1,0 +1,9 @@
+<!-- @dsCard group="Dashboard" height=128 -->
+<!doctype html><html><head><meta charset="utf-8"><title>StatTile</title><style>html,body{margin:0}body{background:var(--surface);color:var(--ink);font-family:var(--font-sans);font-size:14px;line-height:20px;padding:var(--space-3)}
+.row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-3)}
+.t{display:flex;flex-direction:column;background:var(--surface-raised);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-sm);box-shadow:var(--shadow-box);overflow:hidden}
+.t b{padding:var(--space-2) var(--space-3);color:var(--on-fill);font-size:38px;line-height:44px;font-weight:700;font-variant-numeric:tabular-nums}.t span{padding:var(--space-1) var(--space-3)}
+.ok b{background:var(--in-step)}.dr b{background:var(--drift);color:var(--on-drift)}.cf b{background:var(--conflict)}.ck b{background:var(--primary)}.z b{background:var(--surface);color:var(--ink-muted)}
+</style></head><body><div class="row">
+<div class="t ok"><b>2 / 3</b><span>Replicas in step · 1 unreachable</span></div><div class="t dr"><b>5</b><span>Drifts</span></div><div class="t cf z"><b>0</b><span>Conflicts</span></div><div class="t ck"><b>14:02</b><span>Last Check</span></div>
+</div></body></html>
