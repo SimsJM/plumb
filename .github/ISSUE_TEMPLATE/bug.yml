@@ -1,0 +1,47 @@
+name: Bug report
+description: Something in Plumb doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: For security problems, don't open an issue. Use the private reporting link under "Security" instead.
+  - type: input
+    id: plumb-version
+    attributes:
+      label: Plumb version
+      description: The image tag, or `version` in pyproject.toml.
+    validations:
+      required: true
+  - type: input
+    id: pihole-version
+    attributes:
+      label: Pi-hole version
+      description: For example, Core v6.1, FTL v6.2.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How Plumb is installed
+      options: [Docker Compose, Published image (ghcr.io), Built from source, Other]
+    validations:
+      required: true
+  - type: dropdown
+    id: instances
+    attributes:
+      label: Where the Instances came from
+      options: [Setup (in the UI), config.yml]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: From `docker compose logs plumb`. Remove passwords, tokens and URLs first.
+      render: text

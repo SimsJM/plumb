@@ -6,7 +6,20 @@ build-backend = "hatchling.build"
 name = "plumb"
 version = "0.1.0"
 description = "Plumb: review-first Drift detection for Pi-hole v6 Instances"
+readme = "README.md"
 license = {file = "LICENSE"}
+authors = [{name = "Jamie"}]
+keywords = ["pihole", "pi-hole", "dns", "homelab", "self-hosted", "drift"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Web Environment",
+    "Framework :: FastAPI",
+    "Intended Audience :: System Administrators",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Internet :: Name Service (DNS)",
+]
 requires-python = ">=3.12"
 dependencies = [
     "fastapi",
@@ -21,6 +34,11 @@ dependencies = [
     "cryptography",
     "mcp>=1.10",
 ]
+
+[project.urls]
+Homepage = "https://github.com/SimsJM/plumb"
+Issues = "https://github.com/SimsJM/plumb/issues"
+Changelog = "https://github.com/SimsJM/plumb/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 dev = [
