@@ -341,3 +341,17 @@ def test_favicon(tmp_path):
     svg = client.get("/static/favicon.svg")
     assert svg.status_code == 200 and svg.headers["content-type"].startswith("image/svg+xml")
     assert 'rel="icon" href="/static/favicon.svg"' in client.get("/").text
+
+
+def test_tab_from_an_older_deploy_reloads_on_its_next_page_change(tmp_path):
+    from plumb.web.routes import BUILD
+
+    client, _, _ = build(tmp_path)
+    assert f"/static/style.css?v={BUILD}" in client.get("/").text
+    boosted = {"HX-Request": "true", "HX-Boosted": "true"}
+    r = client.get("/history?page=2", headers={**boosted, "X-Plumb-Build": "old"})
+    assert r.headers["HX-Redirect"] == "/history?page=2"
+    assert (
+        "HX-Redirect"
+        not in client.get("/history", headers={**boosted, "X-Plumb-Build": BUILD}).headers
+    )
