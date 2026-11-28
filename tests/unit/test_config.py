@@ -47,7 +47,7 @@ def test_no_config_file_means_defaults_and_setup(tmp_path, kind):
         path.mkdir()  # what Docker creates when the mounted file doesn't exist
     cfg = load_config(path, env=ENV)
     assert cfg.primary is None and cfg.replicas == [] and cfg.instances == []
-    assert cfg.port == 8080
+    assert not hasattr(cfg, "port")
 
 
 def test_replicas_without_primary(tmp_path):
@@ -190,3 +190,10 @@ def test_instance_name_accepts_normal_names(tmp_path, name):
     data = base()
     data["replicas"][0]["name"] = name
     assert load(tmp_path, data).replicas[0].name == name
+
+
+def test_removed_port_setting_says_what_to_do(tmp_path):
+    data = base()
+    data["port"] = 9090
+    with pytest.raises(ConfigError, match="port was removed in 0.1.0.*host side of the compose"):
+        load(tmp_path, data)

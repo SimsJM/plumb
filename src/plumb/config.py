@@ -73,7 +73,6 @@ class AppConfig(BaseModel):
 
     check_interval_seconds: int = 300
     bind: str = "127.0.0.1"
-    port: int = 8080
     public_url: str | None = None
     auth: Literal["builtin", "none"] = "builtin"
     database: Path = Path("/data/plumb.db")
@@ -147,6 +146,11 @@ def load_config(path: Path | None = None, env: Mapping[str, str] = os.environ) -
         raise ConfigError(f"config file {path} must contain a mapping")
 
     data = dict(raw)
+    if "port" in data:
+        raise ConfigError(
+            "port was removed in 0.1.0: Plumb listens on 8080; "
+            "change the host side of the compose port mapping instead."
+        )
     if "primary" in data:
         data["primary"] = _resolve_instance(data["primary"], "primary", env)
         if data["primary"].get("auto_revert"):

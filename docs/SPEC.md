@@ -70,7 +70,6 @@ The file is optional. When it's missing or empty, or the path is a directory (Do
 ```yaml
 check_interval_seconds: 300
 bind: 127.0.0.1          # default; must be set explicitly to listen elsewhere
-port: 8080
 public_url: https://drift.lan   # optional; used for links in notifications
 auth: builtin            # builtin | none
 database: /data/plumb.db
