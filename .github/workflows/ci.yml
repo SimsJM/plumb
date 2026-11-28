@@ -30,9 +30,6 @@ jobs:
       - run: uv run pytest tests/integration -m integration -v
         env:
           PLUMB_INTEGRATION: "1"
-      - name: Pi-hole logs on failure
-        if: failure()
-        run: docker compose -f tests/integration/docker-compose.yml -p plumb-it logs --tail 200
 
   image:
     needs: test
@@ -51,3 +48,14 @@ jobs:
           test "$code" = "2" && echo "$out" | grep -q "Plumb can't start"
       - name: Image size under 350 MB (302 MB at v0.1; Apprise and the MCP SDK are most of it)
         run: test "$(docker image inspect plumb:ci --format '{{.Size}}')" -lt 367001600
+
+  # Runs on the self-hosted runner (CT 302 on Wotan), which can reach CT 253. The key it uses
+  # can only run plumb-deploy, and plumb-deploy only deploys the tip of main.
+  deploy:
+    needs: [test, integration, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, plumb-deploy]
+    concurrency: deploy
+    timeout-minutes: 15
+    steps:
+      - run: ssh plumb-ct "$GITHUB_SHA"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 from collections.abc import Callable
@@ -16,6 +17,10 @@ from .items import Item, Setting, Snapshot, dns_value, normalise, to_payload
 log = logging.getLogger(__name__)
 
 TIMEOUT = 10.0
+# Writing dns.cnameRecords makes FTL restart itself just after it replies: about 2 s down on
+# 2025.04.0, with sessions kept. Wait this long for it to go down, then up to RESTART_TIMEOUT.
+RESTART_GRACE = 3.0
+RESTART_TIMEOUT = 30.0
 
 
 class InstanceUnreachable(Exception):
@@ -160,6 +165,8 @@ class PiholeClient:
         if item.setting in (Setting.LOCAL_DNS, Setting.CNAMES):
             path, _ = self._item_path(item)
             await self._request("PUT", path)
+            if item.setting is Setting.CNAMES:
+                await self._await_ftl_restart()
             return
         body = to_payload(item, await self.group_ids() if "groups" in item.fields else {})
         match item.setting:
@@ -206,6 +213,29 @@ class PiholeClient:
             item = (await self._current(item)) or item  # delete the record as stored, ttl included
         path, params = self._item_path(item)
         await self._request("DELETE", path, params=params)
+        if item.setting is Setting.CNAMES:
+            await self._await_ftl_restart()
+
+    async def _await_ftl_restart(self) -> None:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + RESTART_GRACE
+        while True:  # wait for FTL to go down; if it never does, there was no restart
+            try:
+                await self._http.get("/api/auth", headers=self._headers(), timeout=1)
+            except httpx.TransportError:
+                break
+            if loop.time() >= deadline:
+                return
+            await asyncio.sleep(0.1)
+        deadline = loop.time() + RESTART_TIMEOUT
+        while loop.time() < deadline:
+            await asyncio.sleep(0.25)
+            try:
+                await self._http.get("/api/auth", headers=self._headers(), timeout=1)
+                return
+            except httpx.TransportError:
+                pass
+        raise InstanceUnreachable(f"{self.name}: didn't come back after restarting for a CNAME")
 
     async def _current(self, item: Item) -> Item | None:
         names = {gid: name for name, gid in (await self.group_ids()).items()}

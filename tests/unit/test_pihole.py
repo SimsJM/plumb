@@ -5,6 +5,7 @@ import httpx
 import pytest
 import respx
 
+from plumb import pihole
 from plumb.config import InstanceConfig
 from plumb.items import Item, Setting
 from plumb.pihole import InstanceUnreachable, PiholeClient, PiholeError
@@ -15,9 +16,11 @@ CFG = InstanceConfig(name="ph", url=BASE, password="pw")
 
 
 @pytest.fixture
-def api():
+def api(monkeypatch):
+    monkeypatch.setattr(pihole, "RESTART_GRACE", 0.05)
     with respx.mock(base_url=BASE, assert_all_called=False) as mock:
         mock.post("/api/auth").respond(json={"session": {"valid": True, "sid": "SID1"}})
+        mock.get("/api/auth").respond(json={"session": {"valid": True}})
         mock.delete("/api/auth").respond(204)
         mock.get("/api/groups").respond(json={"groups": RAW["groups"]})
         mock.get("/api/lists").respond(json={"lists": RAW["lists"]})
@@ -133,6 +136,25 @@ async def test_cname_update_replaces_stored_record(api):
     async with PiholeClient(CFG) as ph:
         await ph.update(Item(Setting.CNAMES, ("web.lan",), {"target": "other.lan", "ttl": None}))
     assert old.called and new.called
+
+
+async def test_cname_write_waits_for_ftl_to_restart(api):
+    up = httpx.Response(200, json={"session": {"valid": True}})
+    down = httpx.ConnectError("refused")
+    health = api.get("/api/auth").mock(side_effect=[up, down, down, up])
+    api.put("/api/config/dns/cnameRecords/a.lan%2Cnas.lan").respond(200)
+    async with PiholeClient(CFG) as ph:
+        await ph.create(Item(Setting.CNAMES, ("a.lan",), {"target": "nas.lan", "ttl": None}))
+    assert health.call_count == 4  # up, went down, still down, back
+
+
+async def test_cname_write_unreachable_if_ftl_never_returns(api, monkeypatch):
+    monkeypatch.setattr(pihole, "RESTART_TIMEOUT", 0.3)
+    api.get("/api/auth").mock(side_effect=httpx.ConnectError("refused"))
+    api.put("/api/config/dns/cnameRecords/a.lan%2Cnas.lan").respond(200)
+    async with PiholeClient(CFG) as ph:
+        with pytest.raises(InstanceUnreachable, match="CNAME"):
+            await ph.create(Item(Setting.CNAMES, ("a.lan",), {"target": "nas.lan", "ttl": None}))
 
 
 async def test_default_group_delete_makes_no_request(api):
