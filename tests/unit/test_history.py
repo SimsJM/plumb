@@ -1,6 +1,7 @@
+import sqlite3
 from datetime import UTC, datetime, timedelta
 
-from plumb.history import HistoryEntry, HistoryStore, InstanceState
+from plumb.history import SCHEMA, HistoryEntry, HistoryStore, InstanceState
 from plumb.items import Item, Setting
 
 T0 = datetime(2026, 11, 1, tzinfo=UTC)
@@ -27,6 +28,16 @@ def entry(i=0, **kw):
         error=None,
     )
     return HistoryEntry(**{**base, **kw})
+
+
+def test_upgraded_database_gets_the_item_index(tmp_path):
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.executescript(SCHEMA.replace("CREATE INDEX IF NOT EXISTS history_item", "-- "))
+    old.close()
+    store = HistoryStore(path)
+    names = {r[1] for r in store._db.execute("PRAGMA index_list(history)")}
+    assert "history_item" in names
 
 
 def test_record_get_round_trip(tmp_path):

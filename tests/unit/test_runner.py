@@ -406,9 +406,11 @@ async def test_removing_or_promoting_a_replica_clears_its_auto_revert_state(tmp_
         runner.history.load_auto_revert()
     )
     ph1, ph2, ph3 = runner.cfg.instances
-    await runner.replace_instances([ph1, ph3], lambda _: None)
+    await runner.replace_instances(lambda _: [ph1, ph3], lambda _: None)
     assert ("ph2", "replica") not in runner.history.load_auto_revert()
-    await runner.replace_instances([ph3.model_copy(update={"auto_revert": False}), ph1], print)
+    await runner.replace_instances(
+        lambda _: [ph3.model_copy(update={"auto_revert": False}), ph1], print
+    )
     rows = set(runner.history.load_auto_revert())
     assert ("ph3", "replica") not in rows and ("ph1", "primary") not in rows
 
@@ -563,3 +565,26 @@ async def test_auto_revert_waits_for_a_gravity_plumb_started(tmp_path, fakes, mo
     assert result.statuses["ph2"] == "ok" and result.drift["ph2"] == []
     calls = fakes["ph2"].calls
     assert calls.index(("gravity",)) < calls.index(("create", Setting.DOMAINS, dom("x.com").key))
+
+
+async def test_two_instance_edits_at_once_both_survive(tmp_path):
+    cfg = make_config(tmp_path, replicas=("ph2",))
+    fakes = {n: FakePihole(n) for n in ("ph1", "ph2", "ph3", "ph4")}
+    runner = Runner(
+        cfg,
+        HistoryStore(tmp_path / "h.db"),
+        Notifier(NotificationsConfig(), None),
+        fake_factory(fakes),
+    )
+    base = cfg.replicas[0]
+    saved = []
+    await asyncio.gather(
+        *(
+            runner.replace_instances(
+                lambda cur, n=name: [*cur, base.model_copy(update={"name": n})], saved.append
+            )
+            for name in ("ph3", "ph4")
+        )
+    )
+    assert [i.name for i in runner.cfg.instances] == ["ph1", "ph2", "ph3", "ph4"]
+    assert [i.name for i in saved[-1]] == ["ph1", "ph2", "ph3", "ph4"]

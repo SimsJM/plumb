@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import logging
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from .apply import (
@@ -68,9 +69,17 @@ class Runner:
         self._saved: dict[tuple[str, str], dict | None] = {}
         self._load_auto()
 
-    async def replace_instances(self, instances: list[InstanceConfig], save) -> CheckResult:
-        """Managing Instances: save the new Primary (first) and Replicas, then Check them."""
+    async def replace_instances(
+        self,
+        change: Callable[[list[InstanceConfig]], list[InstanceConfig]],
+        save: Callable[[list[InstanceConfig]], None],
+    ) -> CheckResult:
+        """Managing Instances: save the new Primary (first) and Replicas, then Check them.
+
+        change gets the current Instances under the lock, so two edits at once both survive.
+        """
         async with self._lock:  # never mid-Check, mid-Revert or mid-Undo
+            instances = change(self.cfg.instances)
             save(instances)
             self.cfg.primary, self.cfg.replicas = instances[0], instances[1:]
             self._load_auto()  # forgets Instances removed, renamed or made Primary

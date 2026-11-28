@@ -611,7 +611,7 @@ async def setup_finish(request: Request, actor: str = Depends(current_actor)):
     instances = [inst for _, inst in parsed]
     request.app.state.setup_prefill = None
     await request.app.state.runner.replace_instances(
-        instances, request.app.state.instance_store.save
+        lambda _: instances, request.app.state.instance_store.save
     )
     cfg = request.app.state.cfg
     _set_flash(request, "/", notice="Setup is done.", review=[r.name for r in cfg.replicas])
@@ -663,9 +663,7 @@ def _instance_from_form(request: Request, form) -> tuple[InstanceConfig | None, 
 
 
 async def _change_instances(request: Request, change) -> None:
-    await request.app.state.runner.replace_instances(
-        change(request.app.state.cfg.instances), request.app.state.instance_store.save
-    )
+    await request.app.state.runner.replace_instances(change, request.app.state.instance_store.save)
 
 
 @router.post("/instances/test", response_class=HTMLResponse, dependencies=[Depends(verify_csrf)])
