@@ -198,3 +198,17 @@ def test_short_token_rejected(tmp_path, token):
         load_config(
             tmp_path / "c.yml", env={"P": "x", "PLUMB_SECRET_KEY": "k", "PLUMB_MCP_TOKEN": token}
         )
+
+
+async def test_mass_delete_revert_refused_for_agent(tmp_path):
+    cfg, runner, fakes = build(tmp_path, allow_writes=True)
+    mcp = build_mcp(cfg, runner)
+    fakes["ph2"].put(*[bl(f"x{i}") for i in range(5)])
+    await call(mcp, "run_check")
+    ids = [d["drift_id"] for d in (await call(mcp, "list_drift", replica="ph2"))["drift"]]
+    with pytest.raises(ToolError, match="more than half"):
+        await mcp.call_tool("revert", {"replica": "ph2", "drift_ids": ids})
+    assert len(fakes["ph2"].state[Setting.BLOCKLISTS]) == 5
+    out = await call(mcp, "revert", replica="ph2", drift_ids=ids[:4])  # a small Revert
+    assert all(r["ok"] for r in out["results"])
+    assert len(fakes["ph2"].state[Setting.BLOCKLISTS]) == 1

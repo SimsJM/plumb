@@ -6,10 +6,11 @@ import asyncio
 import logging
 from datetime import UTC, datetime
 
-from .apply import ItemResult, Selection, apply_action, undo_entry
+from .apply import ItemResult, Selection, apply_action, item_counts, undo_entry
 from .config import AppConfig, InstanceConfig
 from .diff import CheckResult, Drift, Status, compare, fingerprint, mark_conflicts
 from .history import HistoryStore, InstanceState
+from .items import Setting
 from .notify import Notifier, drift_summary, transitions
 from .pihole import ClientFactory, InstanceUnreachable, PiholeClient, PiholeError
 
@@ -30,6 +31,7 @@ class Runner:
         self.client_factory = client_factory
         self.latest: CheckResult | None = None
         self.rebuilding: set[str] = set()
+        self.item_counts: dict[str, dict[Setting, int]] = {}  # Replica -> its Items per setting
         self._lock = asyncio.Lock()
         self._tasks: set[asyncio.Task] = set()
 
@@ -72,7 +74,9 @@ class Runner:
         unreachable: set[str] = set()
         for rep in self.cfg.replicas:
             try:
-                drift[rep.name] = compare(p_snap, rep.name, await self._snapshot(rep.name))
+                r_snap = await self._snapshot(rep.name)
+                drift[rep.name] = compare(p_snap, rep.name, r_snap)
+                self.item_counts[rep.name] = item_counts(r_snap)
             except (InstanceUnreachable, PiholeError) as err:
                 log.warning("Replica unreachable: %s", err)
                 drift[rep.name] = []
@@ -124,7 +128,12 @@ class Runner:
     # -- Apply / Undo --------------------------------------------------------------
 
     async def apply(
-        self, action, replica: str, selected: Selection, actor: str
+        self,
+        action,
+        replica: str,
+        selected: Selection,
+        actor: str,
+        allow_mass_delete: bool = False,
     ) -> list[ItemResult]:
         async with self._lock:
             await self.wait_for_gravity()  # gravity drops writes made while it runs
@@ -133,7 +142,15 @@ class Runner:
                 for d in (self.latest.drift.get(replica, []) if self.latest else [])
             }
             results, gravity = await apply_action(
-                action, replica, selected, seen, self.cfg, self.history, self.client_factory, actor
+                action,
+                replica,
+                selected,
+                seen,
+                self.cfg,
+                self.history,
+                self.client_factory,
+                actor,
+                allow_mass_delete,
             )
         self._start_gravity(gravity)
         await self.check()

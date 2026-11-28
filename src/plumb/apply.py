@@ -2,18 +2,53 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
 from .config import AppConfig
-from .diff import Drift, compare
+from .diff import Drift, DriftKind, compare
 from .history import HistoryEntry, HistoryStore
-from .items import Item, Key, Setting, Snapshot
+from .items import SETTING_LABELS, Item, Key, Setting, Snapshot
 from .pihole import ClientFactory, InstanceUnreachable, PiholeClient, PiholeError
 
 Selection = list[tuple[Setting, Key]]
 Op = Literal["create", "update", "delete"]
+
+MASS_DELETE_MIN = 5
+MASS_DELETE_RULE = (
+    "Plumb refuses a Revert that deletes more than half of a Replica's Items in a Shared "
+    f"setting, when that is at least {MASS_DELETE_MIN} Items: it usually means the Primary "
+    "was reset. Promote instead, or fix the Primary first."
+)
+
+
+class MassDelete(Exception):
+    """A Revert would delete most of a Replica's Items in a Shared setting."""
+
+
+def _counted(setting: Setting, key: Key) -> bool:
+    return not (setting is Setting.GROUPS and key == ("Default",))  # every Pi-hole has it
+
+
+def item_counts(snapshot: Snapshot) -> dict[Setting, int]:
+    """Items per Shared setting, leaving out the Default group."""
+    return {s: sum(_counted(s, k) for k in items) for s, items in snapshot.items()}
+
+
+def mass_delete(counts: Mapping[Setting, int], drift: Iterable[Drift]) -> dict[Setting, int]:
+    """Shared settings where these Extra Items are over half the Replica's Items, and >= 5."""
+    extra = Counter(
+        d.setting for d in drift if d.kind is DriftKind.EXTRA and _counted(d.setting, d.key)
+    )
+    return {s: n for s, n in extra.items() if n >= MASS_DELETE_MIN and n * 2 > counts.get(s, 0)}
+
+
+def mass_delete_message(replica: str, hit: Mapping[Setting, int]) -> str:
+    what = ", ".join(f"{n} {SETTING_LABELS[s].lower()}" for s, n in hit.items())
+    return f"This Revert would delete {what} from {replica}. {MASS_DELETE_RULE}"
 
 
 @dataclass
@@ -157,7 +192,9 @@ async def apply_action(
     history: HistoryStore,
     client_factory: ClientFactory,
     actor: str,
+    allow_mass_delete: bool = False,
 ) -> tuple[list[ItemResult], set[str]]:
+    """Raises MassDelete, before any write, for a mass-delete Revert not allowed."""
     target_name = replica if action == "revert" else cfg.primary.name
     try:
         async with (
@@ -189,6 +226,11 @@ async def apply_action(
                     desired = now.primary_state if action == "revert" else now.replica_state
                     current = t_snap[setting].get(key)
                     writes.append(_Write(setting, key, _op(current, desired), current, desired))
+
+            if action == "revert" and not allow_mass_delete:
+                hit = mass_delete(item_counts(r_snap), [fresh[w.setting, w.key] for w in writes])
+                if hit:
+                    raise MassDelete(mass_delete_message(replica, hit))
 
             done, gravity = await _run_writes(
                 writes, target, target_name, t_snap, history, actor, action

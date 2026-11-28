@@ -169,3 +169,66 @@ async def test_unreachable_at_start_fails_everything(env):
         "revert", "ph2", list(seen), seen, cfg, history, fake_factory(fakes), "admin"
     )
     assert [r.ok for r in results] == [False] and gravity == set()
+
+
+# -- Empty-Primary guard -----------------------------------------------------------------
+
+
+def _drift(setting, kind, *keys):
+    from plumb.diff import Drift
+
+    return [Drift("ph2", setting, k, kind, None, None) for k in keys]
+
+
+def test_mass_delete_rule():
+    from plumb.apply import mass_delete
+    from plumb.diff import DriftKind
+
+    B, E = Setting.BLOCKLISTS, DriftKind.EXTRA
+    five = _drift(B, E, *[(str(i), "block") for i in range(5)])
+    assert mass_delete({B: 10}, five) == {}  # exactly half is not over half
+    assert mass_delete({B: 9}, five) == {B: 5}  # just over half
+    assert mass_delete({B: 4}, five[:4]) == {}  # fewer than 5 Items
+    changed_missing = _drift(B, DriftKind.CHANGED, ("c", "block")) + _drift(
+        B, DriftKind.MISSING, ("m", "block")
+    )
+    assert mass_delete({B: 9}, five[:4] + changed_missing) == {}  # only Extra counts
+    groups = _drift(Setting.GROUPS, E, ("Default",), *[(f"g{i}",) for i in range(4)])
+    assert mass_delete({Setting.GROUPS: 4}, groups) == {}  # Default group ignored
+
+
+def test_item_counts_skip_default_group():
+    from fakes import FakePihole
+
+    from plumb.apply import item_counts
+
+    counts = item_counts(FakePihole("x", group("kids"), bl("a")).state)
+    assert counts[Setting.GROUPS] == 1 and counts[Setting.BLOCKLISTS] == 1
+
+
+async def test_mass_delete_revert_refused_before_any_write(env):
+    from plumb.apply import MassDelete
+
+    _, fakes, history = env
+    fakes["ph1"].put(bl("keep"))
+    fakes["ph2"].put(bl("keep"), *[bl(f"x{i}") for i in range(5)])
+    with pytest.raises(MassDelete, match="5 blocklists from ph2"):
+        await run(env, "revert")
+    assert not any(c[0] == "delete" for c in fakes["ph2"].calls) and history.count() == 0
+
+
+async def test_mass_delete_revert_allowed_when_confirmed(env):
+    cfg, fakes, history = env
+    fakes["ph2"].put(*[bl(f"x{i}") for i in range(5)])
+    seen = await seen_for(fakes)
+    results, _ = await apply_action(
+        "revert", "ph2", list(seen), seen, cfg, history, fake_factory(fakes), "admin", True
+    )
+    assert all(r.ok for r in results) and not fakes["ph2"].state[Setting.BLOCKLISTS]
+
+
+async def test_promote_not_guarded(env):
+    _, fakes, _ = env
+    fakes["ph2"].put(*[bl(f"x{i}") for i in range(5)])
+    results, _ = await run(env, "promote")
+    assert all(r.ok for r in results)

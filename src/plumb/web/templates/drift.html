@@ -45,6 +45,14 @@
 {% else %}
 <form method="post" action="/replicas/{{ replica }}/apply" class="drift-form" hx-disabled-elt="find .review .confirm">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {% if mass_delete %}
+  <div class="notice notice-error mass-delete" role="alert">
+    {% for setting, n in mass_delete.items() %}
+    <p><strong>Warning:</strong> {{ n }} of {{ replica }}'s {{ SETTING_LABELS[setting]|lower }} aren't on the Primary. The Primary has almost no {{ SETTING_LABELS[setting]|lower }}. If it was reset, Promote instead, or fix the Primary first.</p>
+    {% endfor %}
+    <noscript><p><label><input type="checkbox" name="confirm_mass_delete" value="1"> Yes, Revert may delete most of these Items from {{ replica }}</label></p></noscript>
+  </div>
+  {% endif %}
   {% if status == "stale" %}<p class="notice">These results are from the last good Check, because {{ cfg.primary.name }} didn't answer.</p>{% endif %}
   {% for setting, entries in grouped.items() %}
   <fieldset class="box">
@@ -68,7 +76,8 @@
           <td><input type="checkbox" name="item" id="{{ cid }}" value="{{ selection_value(d) }}"
                      data-revert='{{ write_plan(d, "revert", cfg.primary.name)|tojson }}'
                      data-promote='{{ write_plan(d, "promote", cfg.primary.name)|tojson }}'
-                     {% if d.conflict %}data-conflict="1"{% endif %}></td>
+                     {% if d.conflict %}data-conflict="1"{% endif %}
+                     {% if d.kind == "extra" and not (setting == "groups" and d.key == ("Default",)) %}data-extra="{{ setting.value }}"{% endif %}></td>
           <td><label for="{{ cid }}"><code class="identity">{{ identity(d.setting, d.key) }}</code></label></td>
           <td class="col-primary" data-label="Primary · {{ cfg.primary.name }}">
             {% if d.primary_state is none %}<span class="missing">Missing</span>
@@ -100,6 +109,7 @@
     <section class="box review" hidden aria-labelledby="review-title" tabindex="-1">
       <h2 class="box-title" id="review-title"></h2>
       <ul></ul>
+      <p class="mass-confirm notice notice-error" hidden><label><input type="checkbox" name="confirm_mass_delete" value="1" disabled> <strong>Warning:</strong> this deletes most of these Items from {{ replica }}. Tick to confirm.</label></p>
       <p class="promote-note" hidden>The other Replicas will show these Items as Drift at the next Check.</p>
       <div class="action-row">
         <button type="submit" name="action" class="btn btn-danger confirm"></button>
@@ -111,6 +121,16 @@
 <script>
   (function () {
     var replica = {{ replica|tojson }}, primary = {{ cfg.primary.name|tojson }};
+    var counts = {{ item_counts|tojson }}, labels = {{ SETTING_LABELS|tojson }}, least = {{ mass_delete_min }};
+    // the server's mass-delete rule: Extra Items over half the Replica's Items, and at least `least`
+    function massDelete(chosen) {
+      var by = {}, hit = [];
+      chosen.forEach(function (c) { var s = c.dataset.extra; if (s) by[s] = (by[s] || 0) + 1; });
+      Object.keys(by).forEach(function (s) {
+        if (by[s] >= least && by[s] * 2 > (counts[s] || 0)) hit.push(by[s] + ' ' + labels[s].toLowerCase());
+      });
+      return hit;
+    }
     function items(form) { return form.querySelectorAll('input[name="item"]:checked'); }
     function plural(n) { return n + (n === 1 ? ' Item' : ' Items'); }
     function sync(form) {
@@ -127,6 +147,7 @@
     }
     function hide(form) {
       form.querySelector('.review').hidden = true;
+      form.querySelector('.mass-confirm input').disabled = true;
       form.querySelector('[data-review="revert"]').classList.add('btn-primary');
     }
     function review(form, action) {
@@ -151,6 +172,13 @@
       var confirm = box.querySelector('.confirm');
       confirm.value = action;
       confirm.textContent = verb + ' ' + plural(chosen.length) + where;
+      var hit = action === 'revert' ? massDelete(chosen) : [];
+      var mass = box.querySelector('.mass-confirm'), tick = mass.querySelector('input');
+      mass.hidden = !hit.length;
+      tick.disabled = !hit.length;
+      tick.checked = false;
+      confirm.disabled = hit.length > 0;  // a second confirmation: tick the warning first
+      if (hit.length) confirm.textContent = 'Delete ' + hit.join(' and ') + ' from ' + replica;
       // the opener has done its job; the write is now the strongest button on screen
       form.querySelector('[data-review="revert"]').classList.remove('btn-primary');
       box.hidden = false;
@@ -158,6 +186,10 @@
     }
     document.querySelectorAll('.drift-form').forEach(function (form) {
       form.addEventListener('change', function (e) {
+        if (e.target.closest('.mass-confirm')) {
+          form.querySelector('.review .confirm').disabled = !e.target.checked;
+          return;
+        }
         if (e.target.classList.contains('select-all')) {
           e.target.closest('fieldset').querySelectorAll('input[name="item"]').forEach(function (c) {
             c.checked = e.target.checked;

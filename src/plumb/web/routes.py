@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
+from ..apply import MASS_DELETE_MIN, MassDelete, mass_delete
 from ..auth import check_password, csrf_token, current_actor, verify_csrf
 from ..config import InstanceConfig, clean_url
 from ..diff import DRIFT_KIND_LABELS, Drift, drift_id, parse_drift_id
@@ -233,7 +234,11 @@ def _drift_ctx(request: Request, name: str) -> dict:
     latest = request.app.state.runner.latest
     entries = latest.drift.get(name, []) if latest else []
     grouped = {s: [d for d in entries if d.setting is s] for s in Setting}
+    counts = request.app.state.runner.item_counts.get(name, {})
     return {
+        "mass_delete": mass_delete(counts, entries),  # met with every Extra Item selected
+        "item_counts": {s.value: n for s, n in counts.items()},
+        "mass_delete_min": MASS_DELETE_MIN,
         "replica": name,
         "latest": latest,
         "status": latest.statuses.get(name) if latest else None,
@@ -283,7 +288,14 @@ async def apply_drift(
             error="Nothing selected. Tick the Items to change, then choose Revert or Promote.",
             **_drift_ctx(request, name),
         )
-    results = await request.app.state.runner.apply(action, name, selection, actor)
+    try:
+        results = await request.app.state.runner.apply(
+            action, name, selection, actor, form.get("confirm_mass_delete") == "1"
+        )
+    except MassDelete as err:
+        return render(
+            request, "drift.html", status_code=400, error=str(err), **_drift_ctx(request, name)
+        )
     path = f"/replicas/{name}"
     _set_flash(request, path, results=results, action=action)
     return RedirectResponse(path, status_code=303)

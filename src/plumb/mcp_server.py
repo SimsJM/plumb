@@ -17,7 +17,7 @@ from mcp.types import ToolAnnotations
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from .apply import ItemResult
+from .apply import ItemResult, MassDelete
 from .config import AppConfig
 from .diff import DRIFT_KIND_LABELS, Drift, drift_id, parse_drift_id
 from .items import SETTING_LABELS, Item, identity
@@ -186,13 +186,18 @@ def build_mcp(cfg: AppConfig, runner: Runner) -> MCPServer:
                 selection = [parse_drift_id(i) for i in drift_ids]
             except (ValueError, TypeError) as err:
                 raise ToolError(f"{err}. Use drift_id values from list_drift.") from None
-            results = await runner.apply(action, replica, selection, ACTOR)
+            try:
+                results = await runner.apply(action, replica, selection, ACTOR)
+            except MassDelete as err:  # no override over MCP: a person decides this in the UI
+                raise ToolError(f"{err} An agent can't override this.") from None
             return {"action": action, "replica": replica, "results": [_result(r) for r in results]}
 
         @mcp.tool(annotations=writes)
         async def revert(replica: str, drift_ids: list[str]) -> dict[str, Any]:
             """Revert: make the Replica's Items match the Primary. Changes live DNS on that
-            Replica. drift_ids come from list_drift. Recorded in History; can be undone."""
+            Replica. drift_ids come from list_drift. Recorded in History; can be undone.
+            Refused when it would delete more than half of a Shared setting's Items on the
+            Replica (at least 5): that usually means the Primary was reset."""
             return await apply("revert", replica, drift_ids)
 
         @mcp.tool(annotations=writes)
