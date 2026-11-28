@@ -5,15 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Plumb{% endblock %} · Plumb</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/fonts.css">
-  <link rel="stylesheet" href="/static/tokens.css">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/fonts.css?v={{ build }}">
+  <link rel="stylesheet" href="/static/tokens.css?v={{ build }}">
+  <link rel="stylesheet" href="/static/style.css?v={{ build }}">
   <!-- swap error pages in too, so a refused action shows its message instead of nothing -->
   <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}'>
-  <script src="/static/htmx.min.js" defer></script>
-  <script src="/static/ui.js" defer></script>
+  <script src="/static/htmx.min.js?v={{ build }}" defer></script>
+  <script src="/static/ui.js?v={{ build }}" defer></script>
 </head>
-<body hx-boost="true" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
+<body hx-boost="true" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}", "X-Plumb-Build": "{{ build }}"}'>
   <div class="shell">
     <nav class="rail" aria-label="Main">
       <a class="wordmark" href="/">plumb<span class="bob" aria-hidden="true"></span></a>

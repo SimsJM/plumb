@@ -90,6 +90,22 @@ def create_app(
     )
 
     @app.middleware("http")
+    async def _reload_stale_tab(request: Request, call_next):
+        # A tab loaded before a deploy has old CSS/JS; its next page change is a full load instead.
+        from .web.routes import BUILD
+
+        sent = request.headers.get("X-Plumb-Build")
+        if request.method == "GET" and request.headers.get("HX-Boosted") and sent and sent != BUILD:
+            return Response(
+                status_code=200,
+                headers={
+                    "HX-Redirect": str(request.url.path)
+                    + (f"?{request.url.query}" if request.url.query else "")
+                },
+            )
+        return await call_next(request)
+
+    @app.middleware("http")
     async def _setup_gate(request: Request, call_next):
         # Until Setup is finished, every page leads to it; afterwards Setup leads home.
         path = request.url.path

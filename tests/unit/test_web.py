@@ -355,3 +355,17 @@ def test_rail_shows_an_available_update(tmp_path):
         "Plumb 9.9.9 is available" in page
         and 'href="https://github.com/SimsJM/plumb/releases/v9.9.9"' in page
     )
+
+
+def test_tab_from_an_older_deploy_reloads_on_its_next_page_change(tmp_path):
+    from plumb.web.routes import BUILD
+
+    client, _, _ = build(tmp_path)
+    assert f"/static/style.css?v={BUILD}" in client.get("/").text
+    boosted = {"HX-Request": "true", "HX-Boosted": "true"}
+    r = client.get("/history?page=2", headers={**boosted, "X-Plumb-Build": "old"})
+    assert r.headers["HX-Redirect"] == "/history?page=2"
+    assert (
+        "HX-Redirect"
+        not in client.get("/history", headers={**boosted, "X-Plumb-Build": BUILD}).headers
+    )
