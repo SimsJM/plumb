@@ -2,8 +2,9 @@
 # it, Plumb opens Setup in the UI on first start (copy config.example.yml there to use YAML).
 services:
   plumb:
-    image: ghcr.io/simsjm/plumb:latest   # or comment out and use `build: .`
-    # build: .
+    build: .
+    image: plumb:local   # the tag Rollback and deploy/plumb-deploy.sh use
+    # image: ghcr.io/simsjm/plumb:latest   # the published image: use this and remove build
     container_name: plumb
     restart: unless-stopped
     env_file: .env

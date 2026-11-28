@@ -1,0 +1,43 @@
+# Changelog
+
+All notable changes to Plumb are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Plumb uses [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - Unreleased
+
+First release.
+
+### Added
+
+- Checks that compare every Replica with the Primary on a schedule, with a Drift view that shows the Primary and Replica values side by side.
+- Revert and Promote for single Items, and a History of every change with Undo.
+- Conflicts: when two Replicas changed the same Item differently, only Revert is offered.
+- Revert on every Replica: when several Replicas share the same Drift, review and Revert it on all of them at once.
+- Auto-revert, switched on per Replica, so Primary edits reach it without a click. It never writes when the Primary didn't answer, holds deletions when the Primary suddenly loses most of its Items, and stops and says so when Drift keeps coming back or a write keeps failing.
+- Empty-Primary guard: a Revert that would delete more than half of a Replica's Items in a Shared setting asks for a second confirmation, and agents can't override it.
+- Setup in the browser on first start, with a connection test for each Instance, and a Dashboard page to add, edit, remove or change the Primary afterwards.
+- Notifications through Apprise: one per Check when Drift appears or clears, and when an Instance stops or starts answering, a gravity rebuild fails or Auto-revert changes something.
+- A built-in MCP server so an AI agent can run Checks and read Drift. Writes are off unless you turn them on.
+- A notice in the menu when a newer release is out (`check_for_updates`, on by default).
+- Support for Pi-holes with no API password.
+- Docker image and Compose example, a built-in login, and a `/healthz` endpoint.
+- Screenshots in the README.
+- Contributing guide, security policy, changelog and issue templates.
+
+### Changed
+
+- The menu on the left now has Dashboard, Replicas and History.
+- Browsers fetch new CSS and JS after an upgrade.
+- Undo is reviewed in the page before anything is written.
+- Auto-revert's Undo holds and loop counts are kept across restarts, and a Primary that restarted less than two minutes ago is left alone.
+- The README describes Nebula Sync accurately.
+
+### Fixed
+
+- Writes made around a gravity rebuild are no longer lost, and Plumb waits for a Pi-hole to restart after a CNAME change.
+- A write that landed before a timeout is no longer recorded as failed.
+- The web UI is more accessible, with fixes from a design review.
+- Auto-revert no longer counts Pi-hole's own scheduled gravity run as Drift that keeps coming back, and reports a failing write with its error instead.
+
+[0.1.0]: https://github.com/SimsJM/plumb/releases/tag/v0.1.0

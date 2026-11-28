@@ -35,6 +35,7 @@ Plumb compares blocklists, domain rules, groups, clients, local DNS records and 
 - [Security](#security)
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
+- [Contributing](#contributing)
 - [Roadmap](#roadmap)
 - [Licence](#licence)
 
@@ -240,7 +241,7 @@ Any other MCP client, including a Hermes agent, needs the same two things: the U
 - Using plain `http://` to reach a Pi-hole needs `allow_insecure_http: true`, because otherwise the app password would cross your network unencrypted.
 - If a Pi-hole has no API password at all, Plumb still works with it, but logs a warning on every Check: anyone on your network can change that Pi-hole.
 
-To report a vulnerability, open a private [security advisory](https://github.com/SimsJM/plumb/security/advisories/new) rather than a public issue.
+To report a vulnerability, see [SECURITY.md](SECURITY.md): use a private [security advisory](https://github.com/SimsJM/plumb/security/advisories/new), not a public issue.
 
 ## Troubleshooting
 
@@ -270,6 +271,10 @@ CI runs the lint checks, the unit tests, the integration tests against two real 
 UI colours, type and spacing come from [`docs/design-system/`](docs/design-system/README.md). After editing `tokens.json`, run `uv run python scripts/build_tokens_css.py`.
 
 Design docs: [glossary](GLOSSARY.md) · [spec](docs/SPEC.md) · [API notes](docs/API-NOTES.md) · [ADRs](docs/adr/).
+
+## Contributing
+
+Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests and the rules we follow, and [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
 
 ## Roadmap
 
