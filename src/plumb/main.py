@@ -180,4 +180,4 @@ def run() -> None:
     except ConfigError as err:
         print(f"Plumb can't start: {err}", file=sys.stderr)
         sys.exit(2)
-    uvicorn.run(app, host=cfg.bind, port=cfg.port, proxy_headers=True)
+    uvicorn.run(app, host=cfg.bind, port=8080, proxy_headers=True)

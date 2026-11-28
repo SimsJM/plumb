@@ -1,7 +1,6 @@
 # Plumb config. Secrets never go here: each password_env names an environment variable.
 check_interval_seconds: 300
 bind: 127.0.0.1            # in Docker, PLUMB_BIND=0.0.0.0 overrides this
-port: 8080
 public_url: https://plumb.lan   # optional; used for links in notifications
 auth: builtin              # builtin | none (none only behind an authenticating proxy)
 database: /data/plumb.db

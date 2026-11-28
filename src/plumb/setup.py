@@ -12,6 +12,7 @@ from pathlib import Path
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from pydantic import ValidationError
 
 from .config import AppConfig, ConfigError, InstanceConfig
 from .items import SETTING_LABELS
@@ -75,7 +76,16 @@ class InstanceStore:
                     data["password"] = self._fernet.decrypt(token.encode()).decode()
                 except InvalidToken:
                     unreadable = True
-            out.append(InstanceConfig.model_validate(data))
+            try:
+                out.append(InstanceConfig.model_validate(data))
+            except ValidationError as err:
+                msg = err.errors()[0]["msg"].removeprefix("Value error, ")
+                raise ConfigError(
+                    f"A stored Instance is invalid: {msg} It was saved by an older Plumb. "  # noqa: S608 - a message
+                    f"To fix it, stop Plumb, run: sqlite3 {self.path} "
+                    "'DELETE FROM instances', "
+                    "then start Plumb and redo Setup. History is kept."
+                ) from None
         if unreadable:
             raise PasswordsUnreadable([i.model_copy(update={"password": None}) for i in out])
         return out

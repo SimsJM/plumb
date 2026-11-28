@@ -47,7 +47,7 @@ def test_no_config_file_means_defaults_and_setup(tmp_path, kind):
         path.mkdir()  # what Docker creates when the mounted file doesn't exist
     cfg = load_config(path, env=ENV)
     assert cfg.primary is None and cfg.replicas == [] and cfg.instances == []
-    assert cfg.port == 8080
+    assert not hasattr(cfg, "port")
 
 
 def test_replicas_without_primary(tmp_path):
@@ -173,4 +173,27 @@ def test_auto_revert_is_for_replicas_only(tmp_path):
     assert cfg.notifications.events.auto_reverted
     data["primary"]["auto_revert"] = True
     with pytest.raises(ConfigError, match="primary.auto_revert"):
+        load(tmp_path, data)
+
+
+@pytest.mark.parametrize("char", list("/?#&%"))
+def test_instance_name_rejects_link_breaking_characters(tmp_path, char):
+    data = base()
+    data["replicas"][0]["name"] = f"ph{char}2"
+    with pytest.raises(ConfigError) as err:
+        load(tmp_path, data)
+    assert f'"ph{char}2"' in str(err.value) and char in str(err.value)
+
+
+@pytest.mark.parametrize("name", ["pihole-1", "Pi-hole 2", "Pi-hole ünï 日本", "ph:8443"])
+def test_instance_name_accepts_normal_names(tmp_path, name):
+    data = base()
+    data["replicas"][0]["name"] = name
+    assert load(tmp_path, data).replicas[0].name == name
+
+
+def test_removed_port_setting_says_what_to_do(tmp_path):
+    data = base()
+    data["port"] = 9090
+    with pytest.raises(ConfigError, match="port was removed in 0.1.0.*host side of the compose"):
         load(tmp_path, data)

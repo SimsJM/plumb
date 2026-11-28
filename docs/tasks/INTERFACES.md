@@ -33,7 +33,6 @@ class NotificationsConfig(BaseModel):
 class AppConfig(BaseModel):
     check_interval_seconds: int = 300
     bind: str = "127.0.0.1"               # env PLUMB_BIND overrides
-    port: int = 8080
     public_url: str | None = None
     auth: Literal["builtin", "none"] = "builtin"
     database: Path = Path("/data/plumb.db")

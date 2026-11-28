@@ -34,6 +34,7 @@ Plumb was built with AI coding agents from a spec written by its maintainer, who
 - Undo is reviewed in the page before anything is written.
 - Auto-revert's Undo holds and loop counts are kept across restarts, and a Primary that restarted less than two minutes ago is left alone.
 - The README describes Nebula Sync accurately.
+- The `port` setting is removed. Plumb always listens on 8080, so the health check always works. To use another port, change the host side of the Docker port mapping, for example `"9090:8080"`. A `config.yml` that still has `port:` stops Plumb with a message that says so.
 
 ### Fixed
 
@@ -41,5 +42,7 @@ Plumb was built with AI coding agents from a spec written by its maintainer, who
 - A write that landed before a timeout is no longer recorded as failed.
 - The web UI is more accessible, with fixes from a design review.
 - Auto-revert no longer counts Pi-hole's own scheduled gravity run as Drift that keeps coming back, and reports a failing write with its error instead.
+- Instance names can't contain `/`, `?`, `#`, `&` or `%`, which broke links and filters. Setup and the Instances page say so, and Plumb stops at startup with the fix if a saved name has one.
+- A pre-release tag such as `v0.2.0-rc1` no longer also moves the `latest` Docker tag.
 
 [0.1.0]: https://github.com/SimsJM/plumb/releases/tag/v0.1.0

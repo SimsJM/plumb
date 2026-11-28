@@ -147,7 +147,7 @@ All settings live in `config.yml`, which is optional: without it, every setting 
 | Key | Default | What it does |
 |---|---|---|
 | `check_interval_seconds` | `300` | How often a Check runs. Checks only read, so every 5 minutes is cheap. |
-| `bind` / `port` | `127.0.0.1` / `8080` | Where Plumb listens. The Docker image sets `PLUMB_BIND=0.0.0.0`, and the compose port mapping controls exposure. |
+| `bind` | `127.0.0.1` | Which address Plumb listens on. The Docker image sets `PLUMB_BIND=0.0.0.0`, and the compose port mapping controls exposure. Plumb always listens on port 8080; to use another port, change the host side of the compose port mapping (for example `"9090:8080"`). |
 | `public_url` | none | Used for links in notifications. An `https://` URL also marks the session cookie as Secure. |
 | `auth` | `builtin` | `builtin` is Plumb's own login. `none` is only for use behind an authenticating reverse proxy, and logs a warning. |
 | `database` | `/data/plumb.db` | The SQLite file holding History, Instance state and the Instances entered in Setup. |
