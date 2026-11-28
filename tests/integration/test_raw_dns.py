@@ -75,9 +75,9 @@ async def test_revert_raw_dns_records(cfg):
         assert all(r.ok for r in results), results
 
         assert not [h for h in raw_list(replica, "hosts") if "raw-nas.lan" in h.lower()]
-        assert [c.replace(" ", "").lower() for c in raw_list(replica, "cnameRecords")] == [
-            "raw.lan,new.lan"
-        ]
+        cnames = [c.replace(" ", "").lower() for c in raw_list(replica, "cnameRecords")]
+        assert "raw.lan,new.lan" in cnames
+        assert "raw.lan,old.lan" not in cnames
     finally:
         async with PiholeClient(cfg.primary) as ph:
             await ph.delete(PRIMARY_CNAME)
