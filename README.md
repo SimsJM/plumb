@@ -59,15 +59,17 @@ Plumb compares blocklists, domain rules, groups, clients, local DNS records and 
 
 ```bash
 git clone https://github.com/SimsJM/plumb.git && cd plumb
-cp config.example.yml config.yml                  # list your Instances
-cp .env.example .env                              # passwords and the secret key
+cp .env.example .env                    # the secret key and admin password
 cp docker-compose.example.yml docker-compose.yml
+mkdir -p config                         # optional: config/config.yml for other settings
 docker compose up -d --build
 ```
 
-Open <http://127.0.0.1:8080> and log in with `PLUMB_ADMIN_PASSWORD`. The first Check runs on startup, and then every `check_interval_seconds`.
+Open <http://127.0.0.1:8080> and log in with `PLUMB_ADMIN_PASSWORD`. On first start Plumb opens **Setup**: enter the Primary and at least one Replica, use **Test connection** on each one, then **Finish setup**. Setup only finishes once every Instance answers, accepts its password and returns its settings. The first Check runs straight away.
 
-A minimal `config.yml`:
+Setup saves the Instances in the database, with the Pi-hole passwords encrypted with a key derived from `PLUMB_SECRET_KEY` ([ADR 0002](docs/adr/0002-instances-stored-in-database.md)). If you change `PLUMB_SECRET_KEY`, Plumb can't read them any more and opens Setup again with everything except the passwords filled in.
+
+You can list the Instances in `config.yml` instead (see [Configuration](#configuration)). Use one or the other: if both have Instances, Plumb won't start. A minimal `config.yml`:
 
 ```yaml
 primary:
@@ -85,7 +87,7 @@ Each tagged release also publishes a multi-arch image (`linux/amd64`, `linux/arm
 
 ## Pi-hole setup
 
-1. **Create an app password on each Pi-hole.** Open **Settings → Web interface / API**, switch to **Expert** mode and click **Configure app password**. Copy the password, then click **Enable new app password**: until you do, it isn't active. Put it in `.env` under the name given by that Instance's `password_env`.
+1. **Create an app password on each Pi-hole.** Open **Settings → Web interface / API**, switch to **Expert** mode and click **Configure app password**. Copy the password, then click **Enable new app password**: until you do, it isn't active. Enter it in Setup, or put it in `.env` under the name given by that Instance's `password_env`. A Pi-hole with no password set works too: leave the password blank (or leave out `password_env`), and Plumb warns that anyone on your network can change it.
 2. **Allow config writes where they're needed.** Local DNS and CNAME records are part of Pi-hole's config, and an app password can change them only when `webserver.api.app_sudo` is on (**Settings → All settings → Webserver and API**).
    - Turn it on for every Replica, so Reverts of these records work.
    - On the Primary it matters only for Promote and Undo. Leave it off there if an agent shares the Primary's app password, so the agent can't change Pi-hole's config.
@@ -127,7 +129,7 @@ The runner needs an SSH `Host plumb-ct` entry pointing at the container. The ins
 
 ## Configuration
 
-All settings live in `config.yml`, and secrets live only in environment variables. Plumb checks both on startup and exits with a message that names the bad field. Instances are configured here: they can't yet be added in the UI (see the [roadmap](docs/ROADMAP.md)).
+All settings live in `config.yml`, which is optional: without it, every setting takes its default and the Instances come from Setup. Secrets live only in environment variables, or encrypted in the database for Instances entered in Setup. Plumb checks the config on startup and exits with a message that names the bad field.
 
 | Key | Default | What it does |
 |---|---|---|
@@ -135,15 +137,15 @@ All settings live in `config.yml`, and secrets live only in environment variable
 | `bind` / `port` | `127.0.0.1` / `8080` | Where Plumb listens. The Docker image sets `PLUMB_BIND=0.0.0.0`, and the compose port mapping controls exposure. |
 | `public_url` | none | Used for links in notifications. An `https://` URL also marks the session cookie as Secure. |
 | `auth` | `builtin` | `builtin` is Plumb's own login. `none` is only for use behind an authenticating reverse proxy, and logs a warning. |
-| `database` | `/data/plumb.db` | The SQLite file holding History and Instance state. |
-| `primary`, `replicas[]` | | Each takes `name`, `url` and `password_env`, plus optional `ca_cert`, `verify_tls` and `allow_insecure_http`. |
+| `database` | `/data/plumb.db` | The SQLite file holding History, Instance state and the Instances entered in Setup. |
+| `primary`, `replicas[]` | from Setup | Each takes `name` and `url`, plus optional `password_env` (leave it out for a Pi-hole with no password), `ca_cert`, `verify_tls` and `allow_insecure_http`. Leave both out to use Setup instead. |
 | `notifications.urls` | `[]` | Apprise URLs. |
 | `notifications.events.*` | all `true` | Switches for `drift_found`, `drift_cleared`, `instance_unreachable`, `instance_recovered` and `gravity_failed`. |
 | `mcp.allow_writes` | `false` | Lets agents Revert, Promote and Undo through `/mcp`. |
 
 | Environment variable | |
 |---|---|
-| `PLUMB_SECRET_KEY` | Required. Signs session cookies. |
+| `PLUMB_SECRET_KEY` | Required. Signs session cookies and encrypts the Pi-hole passwords entered in Setup. |
 | `PLUMB_ADMIN_PASSWORD` | Required when `auth: builtin`. |
 | `PLUMB_CONFIG` | The config path. Defaults to `/config/config.yml`. |
 | `PLUMB_BIND` | Overrides `bind`. |

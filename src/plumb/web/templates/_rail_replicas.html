@@ -1,0 +1,13 @@
+{% if cfg.replicas %}
+<div class="rail-group" id="rail-replicas-group"{% if oob_rail %} hx-swap-oob="true"{% endif %}>
+  <h2 class="rail-label" id="rail-replicas">Replicas</h2>
+  <ul aria-labelledby="rail-replicas">
+    {% for r in cfg.replicas %}
+    {% set st = rail_statuses.get(r.name) %}
+    <li><a class="rail-instance" href="/replicas/{{ r.name }}" {% if request.url.path == "/replicas/" ~ r.name %}aria-current="page"{% endif %}>
+      <span class="rail-name">{{ r.name }}</span>
+      <span class="badge badge-{{ STATUS_CLASS.get(st, 'neutral') }}">{{ STATUS_WORDS.get(st, st) }}</span></a></li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}

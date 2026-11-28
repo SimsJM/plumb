@@ -1,7 +1,8 @@
-# Copy to docker-compose.yml, and copy config.example.yml to config.yml and .env.example to .env.
+# Copy to docker-compose.yml and .env.example to .env. config/config.yml is optional: without
+# it, Plumb opens Setup in the UI on first start (copy config.example.yml there to use YAML).
 services:
   plumb:
-    image: ghcr.io/OWNER/plumb:latest   # or comment out and use `build: .`
+    image: ghcr.io/simsjm/plumb:latest   # or comment out and use `build: .`
     # build: .
     container_name: plumb
     restart: unless-stopped
@@ -11,6 +12,6 @@ services:
       # proxy in front, or change this to "8080:8080" with auth: builtin.
       - "127.0.0.1:8080:8080"
     volumes:
-      - ./config.yml:/config/config.yml:ro
+      - ./config:/config:ro   # a directory, so a missing config.yml isn't created as a folder
       - ./data:/data
       - ./certs:/certs:ro

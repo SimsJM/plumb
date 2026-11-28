@@ -822,6 +822,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "apprise" },
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "itsdangerous" },
@@ -844,6 +845,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "apprise" },
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "itsdangerous" },

@@ -1,4 +1,4 @@
-"""Server-rendered pages: Dashboard, Drift view, History, login."""
+"""Server-rendered pages: Dashboard, Drift view, History, login, Setup."""
 
 from __future__ import annotations
 
@@ -12,9 +12,11 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from ..auth import check_password, csrf_token, current_actor, verify_csrf
+from ..config import InstanceConfig, clean_url
 from ..diff import DRIFT_KIND_LABELS, Drift, drift_id, parse_drift_id
 from ..history import HistoryEntry
 from ..items import SETTING_LABELS, Item, Setting, identity
+from ..setup import ConnectionResult, try_all, try_connection
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -122,6 +124,7 @@ def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLRe
             "csrf_token": csrf_token(request),
             "cfg": cfg,
             "auth": cfg.auth,
+            "rail_statuses": latest.statuses if (latest := request.app.state.runner.latest) else {},
             "STATUS_WORDS": STATUS_WORDS,
             "STATUS_CLASS": STATUS_CLASS,
             "STATUS_HELP": STATUS_HELP,
@@ -207,7 +210,7 @@ async def dashboard(request: Request, actor: str = Depends(current_actor)):
 async def check_now(request: Request, actor: str = Depends(current_actor)):
     await request.app.state.runner.check()
     if request.headers.get("HX-Request") and request.headers.get("HX-Target") == "instances":
-        return render(request, "_instances.html", **_dashboard_ctx(request))
+        return render(request, "_instances.html", oob_rail=True, **_dashboard_ctx(request))
     return RedirectResponse(request.headers.get("referer") or "/", status_code=303)
 
 
@@ -344,3 +347,140 @@ async def login(request: Request, password: str = Form("")):
 async def logout(request: Request):
     request.session.clear()
     return RedirectResponse("/login", status_code=303)
+
+
+# -- Setup -------------------------------------------------------------------------------
+
+
+def _blank(i: int) -> dict:
+    return {"i": i, "name": "", "url": "", "skip_verify": False, "insecure": False, "result": None}
+
+
+def _section_from_form(form, i: int) -> tuple[dict, InstanceConfig | None]:
+    """One Instance section of the Setup form. Returns its values to re-render, and the
+    Instance, or None with section["result"] saying what's wrong."""
+    sec = {
+        "i": i,
+        "name": str(form.get(f"name-{i}", "")).strip(),
+        "url": str(form.get(f"url-{i}", "")).strip(),
+        "skip_verify": bool(form.get(f"skip_verify-{i}")),
+        "insecure": bool(form.get(f"insecure-{i}")),
+        "result": None,
+    }
+    try:
+        url = clean_url(sec["url"], sec["insecure"])
+        parts = urlparse(url)
+        if not parts.hostname:
+            raise ValueError
+        # the port keeps two Pi-holes on one host apart, as URL.host does in the browser
+        host = f"{parts.hostname}:{parts.port}" if parts.port else parts.hostname
+    except ValueError:
+        if sec["url"].startswith("http://") and not sec["insecure"]:
+            msg = (
+                "This URL uses http://, which sends the password unencrypted. "
+                "Use https://, or tick “Allow insecure HTTP”."
+            )
+        else:
+            msg = "Enter the Pi-hole's address, starting with https://, like https://192.168.1.2"
+        sec["result"] = ConnectionResult(False, msg)
+        return sec, None
+    sec["name"] = sec["name"] or host
+    password = str(form.get(f"password-{i}", ""))
+    inst = InstanceConfig(
+        name=sec["name"],
+        url=url,
+        password=password or None,
+        verify_tls=not sec["skip_verify"],
+        allow_insecure_http=sec["insecure"],
+    )
+    return sec, inst
+
+
+def _section_indexes(form) -> list[int]:
+    return sorted({int(k[4:]) for k in form if k.startswith("url-") and k[4:].isdigit()})
+
+
+def _render_setup(request: Request, sections: list[dict], error: str | None = None):
+    prefill = request.app.state.setup_prefill
+    return render(request, "setup.html", sections=sections, reentering=bool(prefill), error=error)
+
+
+@router.get("/setup", response_class=HTMLResponse)
+async def setup_page(request: Request, actor: str = Depends(current_actor)):
+    prefill = request.app.state.setup_prefill
+    if prefill:
+        sections = [
+            {
+                **_blank(i),
+                "name": p.name,
+                "url": p.url,
+                "skip_verify": not p.verify_tls,
+                "insecure": p.allow_insecure_http,
+            }
+            for i, p in enumerate(prefill)
+        ]
+    else:
+        sections = [_blank(0), _blank(1)]
+    return _render_setup(request, sections)
+
+
+@router.get("/setup/section", response_class=HTMLResponse)
+async def setup_section(request: Request, i: int, actor: str = Depends(current_actor)):
+    return render(request, "_setup_section.html", s=_blank(max(1, i)))
+
+
+@router.post("/setup/test", response_class=HTMLResponse, dependencies=[Depends(verify_csrf)])
+async def setup_test(request: Request, actor: str = Depends(current_actor)):
+    form = await request.form()  # htmx sends the whole form; "test" names the section
+    i = str(form.get("test", ""))
+    if not i.isdigit() or int(i) not in _section_indexes(form):
+        raise HTTPException(400, "Reload the page and try again.")
+    sec, inst = _section_from_form(form, int(i))
+    result = sec["result"] or await try_connection(inst, request.app.state.runner.client_factory)
+    return render(request, "_setup_result.html", r=result)
+
+
+@router.post("/setup", response_class=HTMLResponse, dependencies=[Depends(verify_csrf)])
+async def setup_finish(request: Request, actor: str = Depends(current_actor)):
+    form = await request.form()
+    parsed = [_section_from_form(form, i) for i in _section_indexes(form)]
+    sections = [sec for sec, _ in parsed]
+    if len(parsed) < 2 or parsed[0][0]["i"] != 0:
+        return _render_setup(
+            request,
+            sections or [_blank(0), _blank(1)],
+            "Enter the Primary and at least one Replica.",
+        )
+    seen_names: set[str] = set()
+    seen_urls: set[str] = set()
+    for sec, inst in parsed:
+        if inst is None:
+            continue
+        if inst.name in seen_names:
+            sec["result"] = ConnectionResult(
+                False,
+                f"Another Instance is already called {inst.name}. Give each one its own name.",
+            )
+        elif inst.url in seen_urls:
+            sec["result"] = ConnectionResult(False, f"Another Instance already uses {inst.url}.")
+        seen_names.add(inst.name)
+        seen_urls.add(inst.url)
+    to_try = [(sec, inst) for sec, inst in parsed if inst is not None and sec["result"] is None]
+    results = await try_all([inst for _, inst in to_try], request.app.state.runner.client_factory)
+    for (sec, _), result in zip(to_try, results, strict=True):
+        sec["result"] = None if result.ok else result  # passwords aren't echoed back, so retest
+    if any(sec["result"] for sec in sections):
+        return _render_setup(
+            request,
+            sections,
+            "Nothing was saved. Fix the Instances below, then enter their passwords again "
+            "and test each one.",
+        )
+
+    instances = [inst for _, inst in parsed]
+    request.app.state.instance_store.save(instances)
+    cfg = request.app.state.cfg
+    cfg.primary, cfg.replicas = instances[0], instances[1:]
+    request.app.state.setup_prefill = None
+    await request.app.state.runner.check()
+    return RedirectResponse("/", status_code=303)

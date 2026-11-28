@@ -120,6 +120,20 @@ def test_check_now_returns_instances_fragment(tmp_path):
     assert r.status_code == 200 and r.text.lstrip().startswith('<div id="instances"')
 
 
+def test_rail_shows_replica_status_and_check_refreshes_it(tmp_path):
+    client, runner, fakes = build(tmp_path)
+    rail = r'<span class="rail-name">{}</span>\s*<span class="badge badge-[\w-]+">([^<]+)<'
+    assert re.search(rail.format("ph2"), client.get("/history").text).group(1) == "Not checked"
+    fakes["ph2"].put(dom("x.com"))
+    r = client.post(
+        "/check",
+        headers={"X-CSRF-Token": csrf(client), "HX-Request": "true", "HX-Target": "instances"},
+    )
+    assert 'id="rail-replicas-group" hx-swap-oob="true"' in r.text
+    assert re.search(rail.format("ph2"), r.text).group(1) == "Drift"
+    assert re.search(rail.format("ph3"), r.text).group(1) == "In step"
+
+
 def test_drift_view_groups_and_marks_conflicts(tmp_path):
     client, runner, fakes = build(tmp_path)
     fakes["ph2"].put(dom("x.com"), bl("https://a.example/l.txt"))

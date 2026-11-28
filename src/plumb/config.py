@@ -22,7 +22,7 @@ class InstanceConfig(BaseModel):
 
     name: str
     url: str
-    password: SecretStr
+    password: SecretStr | None = None  # None: the Pi-hole has no API password
     ca_cert: Path | None = None
     verify_tls: bool = True
     allow_insecure_http: bool = False
@@ -60,8 +60,8 @@ class AppConfig(BaseModel):
     public_url: str | None = None
     auth: Literal["builtin", "none"] = "builtin"
     database: Path = Path("/data/plumb.db")
-    primary: InstanceConfig
-    replicas: list[InstanceConfig]
+    primary: InstanceConfig | None = None  # None until Setup is finished
+    replicas: list[InstanceConfig] = []
     notifications: NotificationsConfig = NotificationsConfig()
     mcp: McpConfig = McpConfig()
     secret_key: SecretStr
@@ -70,7 +70,7 @@ class AppConfig(BaseModel):
 
     @property
     def instances(self) -> list[InstanceConfig]:
-        return [self.primary, *self.replicas]
+        return [self.primary, *self.replicas] if self.primary else []
 
     def instance(self, name: str) -> InstanceConfig:
         for inst in self.instances:
@@ -79,27 +79,34 @@ class AppConfig(BaseModel):
         raise KeyError(name)
 
 
+def clean_url(url: str, allow_insecure_http: bool) -> str:
+    """Strip a trailing slash and refuse anything but https://, or http:// when allowed."""
+    url = url.strip().rstrip("/")
+    if url.startswith("http://"):
+        if not allow_insecure_http:
+            raise ValueError(f"{url} uses http://; use https:// or set allow_insecure_http: true")
+    elif not url.startswith("https://"):
+        raise ValueError("must start with https:// or http://")
+    return url
+
+
 def _resolve_instance(raw: Any, where: str, env: Mapping[str, str]) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ConfigError(f"{where}: must be a mapping")
     data = dict(raw)
-    for field in ("name", "url", "password_env"):
+    for field in ("name", "url"):
         if not data.get(field):
             raise ConfigError(f"{where}.{field}: is required")
-    env_name = data.pop("password_env")
-    if env_name not in env:
-        raise ConfigError(f"{where}.password_env: environment variable {env_name} is not set")
-    data["password"] = env[env_name]
+    env_name = data.pop("password_env", None)  # left out: the Pi-hole has no API password
+    if env_name:
+        if env_name not in env:
+            raise ConfigError(f"{where}.password_env: environment variable {env_name} is not set")
+        data["password"] = env[env_name]
 
-    url = str(data["url"]).strip().rstrip("/")
-    data["url"] = url
-    if url.startswith("http://"):
-        if not data.get("allow_insecure_http"):
-            raise ConfigError(
-                f"{where}.url: {url} uses http://; use https:// or set allow_insecure_http: true"
-            )
-    elif not url.startswith("https://"):
-        raise ConfigError(f"{where}.url: must start with https:// or http://")
+    try:
+        data["url"] = clean_url(str(data["url"]), bool(data.get("allow_insecure_http")))
+    except ValueError as err:
+        raise ConfigError(f"{where}.url: {err}") from None
 
     if data.get("ca_cert") is not None and not Path(data["ca_cert"]).exists():
         raise ConfigError(f"{where}.ca_cert: file {data['ca_cert']} does not exist")
@@ -108,28 +115,36 @@ def _resolve_instance(raw: Any, where: str, env: Mapping[str, str]) -> dict[str,
 
 def load_config(path: Path | None = None, env: Mapping[str, str] = os.environ) -> AppConfig:
     path = Path(path or env.get("PLUMB_CONFIG") or DEFAULT_CONFIG_PATH)
-    try:
-        raw = yaml.safe_load(path.read_text())
-    except FileNotFoundError:
-        raise ConfigError(f"config file {path} does not exist") from None
-    except yaml.YAMLError as err:
-        raise ConfigError(f"config file {path} is not valid YAML: {err}") from None
+    # Missing, empty or a directory (Docker creates one when the mounted file is missing):
+    # all defaults, and the Instances come from Setup.
+    raw: Any = None
+    if path.is_file():
+        try:
+            raw = yaml.safe_load(path.read_text())
+        except yaml.YAMLError as err:
+            raise ConfigError(f"config file {path} is not valid YAML: {err}") from None
+    if raw is None:
+        raw = {}
     if not isinstance(raw, dict):
         raise ConfigError(f"config file {path} must contain a mapping")
 
     data = dict(raw)
-    if "primary" not in data:
-        raise ConfigError("primary: is required")
-    data["primary"] = _resolve_instance(data["primary"], "primary", env)
-    replicas = data.get("replicas") or []
-    if not isinstance(replicas, list) or not replicas:
-        raise ConfigError("replicas: at least one Replica is required")
-    data["replicas"] = [_resolve_instance(r, f"replicas[{i}]", env) for i, r in enumerate(replicas)]
-
-    names = [data["primary"]["name"], *(r["name"] for r in data["replicas"])]
-    dupes = sorted({n for n in names if names.count(n) > 1})
-    if dupes:
-        raise ConfigError(f"name: Instance names must be unique, duplicated: {', '.join(dupes)}")
+    if "primary" in data:
+        data["primary"] = _resolve_instance(data["primary"], "primary", env)
+        replicas = data.get("replicas") or []
+        if not isinstance(replicas, list) or not replicas:
+            raise ConfigError("replicas: at least one Replica is required")
+        data["replicas"] = [
+            _resolve_instance(r, f"replicas[{i}]", env) for i, r in enumerate(replicas)
+        ]
+        names = [data["primary"]["name"], *(r["name"] for r in data["replicas"])]
+        dupes = sorted({n for n in names if names.count(n) > 1})
+        if dupes:
+            raise ConfigError(
+                f"name: Instance names must be unique, duplicated: {', '.join(dupes)}"
+            )
+    elif data.get("replicas"):
+        raise ConfigError("primary: is required when replicas are set")
 
     if not env.get("PLUMB_SECRET_KEY"):
         raise ConfigError("PLUMB_SECRET_KEY: environment variable is not set")

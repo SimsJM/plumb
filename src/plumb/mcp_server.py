@@ -81,7 +81,10 @@ def build_mcp(cfg: AppConfig, runner: Runner) -> MCPServer:
     writes = ToolAnnotations(
         read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False
     )
-    replicas = [r.name for r in cfg.replicas]
+
+    def ready() -> None:
+        if cfg.primary is None:
+            raise ToolError("Plumb isn't set up yet. A person must finish Setup in the web UI.")
 
     def status() -> dict[str, Any]:
         latest = runner.latest
@@ -107,6 +110,8 @@ def build_mcp(cfg: AppConfig, runner: Runner) -> MCPServer:
         }
 
     def need_replica(replica: str) -> None:
+        ready()
+        replicas = [r.name for r in cfg.replicas]  # read per call: Setup fills them in later
         if replica not in replicas:
             raise ToolError(f"There's no Replica called {replica!r}. Replicas: {replicas}")
 
@@ -114,12 +119,14 @@ def build_mcp(cfg: AppConfig, runner: Runner) -> MCPServer:
     def get_status() -> dict[str, Any]:
         """Each Instance's status (ok, drift, unreachable, stale, rebuilding) and Drift counts,
         from the last Check. Doesn't contact the Pi-holes."""
+        ready()
         return status()
 
     @mcp.tool(annotations=read_only)
     async def run_check() -> dict[str, Any]:
         """Run a Check now: read every Instance and compare each Replica with the Primary.
         Only reads from the Pi-holes. Returns the same shape as get_status."""
+        ready()
         await runner.check()
         return status()
 
@@ -199,6 +206,7 @@ def build_mcp(cfg: AppConfig, runner: Runner) -> MCPServer:
         async def undo(entry_id: int) -> dict[str, Any]:
             """Undo one History entry by writing back the Item's earlier state. Refused if the
             Item changed since that entry."""
+            ready()
             return _result(await runner.undo(entry_id, ACTOR))
 
     return mcp

@@ -171,7 +171,8 @@ class Runner:
     async def run_forever(self) -> None:
         while True:
             try:
-                await self.check()
+                if self.cfg.primary is not None:  # nothing to Check until Setup is finished
+                    await self.check()
             except Exception:
                 log.exception("Check failed unexpectedly")
             await asyncio.sleep(self.cfg.check_interval_seconds)

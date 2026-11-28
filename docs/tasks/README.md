@@ -34,6 +34,7 @@ One task per agent session, in numeric order. Each session reads **only** these 
 | 13 | UI: History and login pages | 12 |
 | 14 | Docker and README | 13 |
 | 15 | Integration tests and CI | 14 |
+| 16 | Setup in the UI | 15 |
 
 ## Rules for every task
 
