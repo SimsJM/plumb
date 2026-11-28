@@ -4,7 +4,7 @@
 There are no tags or GitHub releases yet. So the `ghcr.io/simsjm/plumb` image the README describes doesn't exist, and the update notice has nothing to compare against. Ship v0.1.0.
 
 ## Depends on
-Task 23. Tasks 17 and 22 are strongly recommended first.
+Tasks 23 and 23b. Tasks 17 and 22 are strongly recommended first.
 
 ## Files
 - `pyproject.toml` (version), `CHANGELOG.md`
