@@ -401,3 +401,63 @@ def test_mass_delete_banner_only_when_rule_met(tmp_path):
     client, _, _ = _mass(tmp_path / "small", n=4)
     page = client.get("/replicas/ph2").text
     assert "The Primary has almost no" not in page
+
+
+def _both(tmp_path, n=1):
+    client, runner, fakes = build(tmp_path)
+    fakes["ph1"].put(*[dom(f"x{i}.com") for i in range(n)])
+    check(runner)
+    items = [f"domains|{json.dumps([f'x{i}.com', 'deny', 'exact'])}" for i in range(n)]
+    return client, runner, fakes, items
+
+
+def test_revert_all_view_lists_each_item_once_with_its_replicas(tmp_path):
+    client, runner, fakes, _ = _both(tmp_path)
+    fakes["ph2"].put(dom("only2.com"))
+    check(runner)
+    page = client.get("/revert-all").text
+    assert page.count("x0.com") >= 1 and "only2.com" not in page  # needs two Replicas
+    assert "ph2" in page and "ph3" in page and "Promote isn't offered" in page
+    assert "Review Drift on every Replica" in client.get("/").text
+
+
+def test_revert_all_via_form(tmp_path):
+    client, runner, fakes, items = _both(tmp_path)
+    r = client.post(
+        "/revert-all",
+        data={"csrf_token": csrf(client, "/revert-all"), "item": items},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and r.headers["location"] == "/revert-all"
+    page = client.get("/revert-all").text
+    assert "Revert results" in page and "<h3>ph2</h3>" in page and "<h3>ph3</h3>" in page
+    assert page.count("/undo") >= 2
+    assert all(fakes[n].get(Setting.DOMAINS, ("x0.com", "deny", "exact")) for n in ("ph2", "ph3"))
+    assert "No Item has Drift on two or more Replicas" in page
+
+
+def test_revert_all_empty_and_bad_selection(tmp_path):
+    client, _, _, _ = _both(tmp_path)
+    token = csrf(client, "/revert-all")
+    r = client.post("/revert-all", data={"csrf_token": token})
+    assert r.status_code == 400 and "Nothing selected" in r.text
+    r = client.post("/revert-all", data={"csrf_token": token, "item": ["nope"]})
+    assert r.status_code == 400
+
+
+def test_revert_all_mass_delete_needs_confirmation(tmp_path):
+    client, runner, fakes = build(tmp_path)
+    fakes["ph2"].put(*[bl(f"x{i}") for i in range(5)])
+    fakes["ph3"].put(*[bl(f"x{i}") for i in range(5)])
+    check(runner)
+    items = [f"blocklists|{json.dumps([f'x{i}', 'block'])}" for i in range(5)]
+    assert "The Primary has almost no blocklists" in client.get("/revert-all").text
+    data = {"csrf_token": csrf(client, "/revert-all"), "item": items}
+    client.post("/revert-all", data=data, follow_redirects=False)
+    assert len(fakes["ph2"].state[Setting.BLOCKLISTS]) == 5  # refused, nothing deleted
+    assert "would delete 5 blocklists from ph2" in client.get("/revert-all").text
+    r = client.post(
+        "/revert-all", data={**data, "confirm_mass_delete": "1"}, follow_redirects=False
+    )
+    assert r.status_code == 303
+    assert not fakes["ph2"].state[Setting.BLOCKLISTS] and not fakes["ph3"].state[Setting.BLOCKLISTS]

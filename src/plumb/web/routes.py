@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import math
 import secrets
+from collections import Counter
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -15,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 from ..apply import MASS_DELETE_MIN, MassDelete, mass_delete
 from ..auth import check_password, csrf_token, current_actor, verify_csrf
 from ..config import InstanceConfig, clean_url
-from ..diff import DRIFT_KIND_LABELS, Drift, drift_id, parse_drift_id
+from ..diff import DRIFT_KIND_LABELS, Drift, DriftKind, drift_id, parse_drift_id
 from ..history import HistoryEntry
 from ..items import SETTING_LABELS, Item, Setting, identity
 from ..setup import ConnectionResult, try_all, try_connection
@@ -120,6 +121,18 @@ def entry_plan(e: HistoryEntry, undo: bool = False) -> dict[str, str]:
     return plan
 
 
+def revert_plans(ds: list[Drift], primary: str) -> list[dict[str, str]]:
+    """One Item's Revert writes, one per Replica that has it as Drift."""
+    return [{"replica": d.replica, **write_plan(d, "revert", primary)} for d in ds]
+
+
+def extra_on(ds: list[Drift]) -> list[str]:
+    """Replicas where this Item is Extra (a Revert deletes it), leaving out the Default group."""
+    if ds[0].setting is Setting.GROUPS and ds[0].key == ("Default",):
+        return []
+    return [d.replica for d in ds if d.kind is DriftKind.EXTRA]
+
+
 def selection_value(d: Drift) -> str:
     return drift_id(d.setting, d.key)
 
@@ -145,6 +158,8 @@ def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLRe
             "changed_fields": changed_fields,
             "selection_value": selection_value,
             "write_plan": write_plan,
+            "revert_plans": revert_plans,
+            "extra_on": extra_on,
             "entry_plan": entry_plan,
             **ctx,
         },
@@ -203,6 +218,10 @@ def _dashboard_ctx(request: Request) -> dict:
         "unreachable": unreachable,
         "answered": answered,
         "drift_total": sum(len(ds) for ds in drift.values()),
+        "shared_total": sum(
+            n >= 2
+            for n in Counter((d.setting, d.key) for ds in drift.values() for d in ds).values()
+        ),
         "conflict_total": len(conflicts),
         # where the Drift and Conflicts tiles link: the first Replica that has some
         "drift_link": next((n for n in names if drift.get(n)), None),
@@ -301,6 +320,79 @@ async def apply_drift(
     return RedirectResponse(path, status_code=303)
 
 
+def _all_ctx(request: Request) -> dict:
+    """Items with Drift on two or more Replicas, each listed once, with the Replicas it affects."""
+    cfg = request.app.state.cfg
+    runner = request.app.state.runner
+    latest = runner.latest
+    drift = latest.drift if latest else {}
+    by_item: dict[tuple, list[Drift]] = {}
+    for rep in cfg.replicas:  # config order, so every list of Replicas reads the same way
+        for d in drift.get(rep.name, []):
+            by_item.setdefault((d.setting, d.key), []).append(d)
+    shared = {k: ds for k, ds in by_item.items() if len(ds) >= 2}
+    grouped = {s: {k: ds for k, ds in shared.items() if k[0] is s} for s in Setting}
+    names = [r.name for r in cfg.replicas]
+    return {
+        "latest": latest,
+        "grouped": {s: g for s, g in grouped.items() if g},
+        "replicas": names,
+        "item_counts": {
+            n: {s.value: c for s, c in runner.item_counts.get(n, {}).items()} for n in names
+        },
+        "mass_delete": {
+            n: hit
+            for n in names
+            if (
+                hit := mass_delete(
+                    runner.item_counts.get(n, {}),
+                    [d for ds in shared.values() for d in ds if d.replica == n],
+                )
+            )
+        },
+        "mass_delete_min": MASS_DELETE_MIN,
+    }
+
+
+@router.get("/revert-all", response_class=HTMLResponse)
+async def revert_all_view(request: Request, actor: str = Depends(current_actor)):
+    flash = _pop_flash(request)
+    store = request.app.state.history
+    ids = [r.entry_id for rs in flash.get("results", {}).values() for r in rs if r.entry_id]
+    entries = [store.get(i) for i in ids]
+    return render(
+        request,
+        "revert_all.html",
+        **_all_ctx(request),
+        **flash,
+        result_entries={e.id: e for e in entries if e},
+    )
+
+
+@router.post("/revert-all", response_class=HTMLResponse, dependencies=[Depends(verify_csrf)])
+async def revert_all(request: Request, actor: str = Depends(current_actor)):
+    form = await request.form()
+    selection = []
+    for value in form.getlist("item"):
+        try:
+            selection.append(parse_drift_id(str(value)))
+        except (ValueError, TypeError):
+            raise HTTPException(400, "That selection isn't valid. Reload the page.") from None
+    if not selection:
+        return render(
+            request,
+            "revert_all.html",
+            status_code=400,
+            error="Nothing selected. Tick the Items to Revert.",
+            **_all_ctx(request),
+        )
+    results = await request.app.state.runner.apply_all(
+        selection, actor, form.get("confirm_mass_delete") == "1"
+    )
+    _set_flash(request, "/revert-all", results=results)
+    return RedirectResponse("/revert-all", status_code=303)
+
+
 @router.get("/history", response_class=HTMLResponse)
 async def history_page(
     request: Request,
@@ -340,9 +432,9 @@ async def history_page(
 async def undo(request: Request, entry_id: int, actor: str = Depends(current_actor)):
     entry = request.app.state.history.get(entry_id)
     result = await request.app.state.runner.undo(entry_id, actor)
-    # go back where the Undo was clicked: History, or a Replica's results
+    # go back where the Undo was clicked: History, or a Revert's results
     back = urlparse(request.headers.get("referer") or "").path
-    replicas = {f"/replicas/{r.name}" for r in request.app.state.cfg.replicas}
+    replicas = {f"/replicas/{r.name}" for r in request.app.state.cfg.replicas} | {"/revert-all"}
     if back not in replicas:
         back = "/history"
     _set_flash(request, back, undo_result=result, undo_instance=entry.instance if entry else None)

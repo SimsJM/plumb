@@ -160,3 +160,45 @@ def test_create_app_serves_healthz(env):
     app = create_app(runner.cfg, runner=runner, start_scheduler=False)
     with TestClient(app) as client:
         assert client.get("/healthz").json() == {"status": "ok"}
+
+
+async def test_apply_all_reverts_every_replica_with_one_action(env):
+    runner, fakes, _ = env
+    fakes["ph1"].put(bl("a"))
+    await runner.check()
+    results = await runner.apply_all([(Setting.BLOCKLISTS, ("a", "block"))], "admin")
+    assert list(results) == ["ph2", "ph3"] and all(r.ok for rs in results.values() for r in rs)
+    assert runner.history.count() == 2  # one History entry per Replica, each its own Undo
+    await runner.wait_for_gravity()
+    assert all(fakes[n].get(Setting.BLOCKLISTS, ("a", "block")) for n in ("ph2", "ph3"))
+    assert runner.latest.statuses == {"ph1": "ok", "ph2": "ok", "ph3": "ok"}
+
+
+async def test_apply_all_unreachable_replica_does_not_stop_the_others(env):
+    runner, fakes, _ = env
+    fakes["ph1"].put(dom("x.com"))
+    await runner.check()
+    fakes["ph2"].unreachable = True
+    results = await runner.apply_all([(Setting.DOMAINS, ("x.com", "deny", "exact"))], "admin")
+    assert not results["ph2"][0].ok and "ph2" in results["ph2"][0].message
+    assert results["ph3"][0].ok
+    assert fakes["ph3"].get(Setting.DOMAINS, ("x.com", "deny", "exact"))
+
+
+async def test_apply_all_guard_blocks_one_replica_only(env):
+    runner, fakes, _ = env
+    fakes["ph1"].put(bl("keep"))
+    fakes["ph2"].put(bl("keep"), *[bl(f"x{i}") for i in range(5)])
+    fakes["ph3"].put(
+        bl("keep"), *[bl(f"x{i}") for i in range(5)], *[bl(f"y{i}") for i in range(20)]
+    )
+    await runner.check()
+    sel = [(Setting.BLOCKLISTS, (f"x{i}", "block")) for i in range(5)]
+    results = await runner.apply_all(sel, "admin")
+    assert all(
+        not r.ok and "would delete 5 blocklists from ph2" in r.message for r in results["ph2"]
+    )
+    assert not any(c[0] == "delete" for c in fakes["ph2"].calls)
+    assert all(r.ok for r in results["ph3"])  # 5 of 26 is under half
+    results = await runner.apply_all(sel, "admin", allow_mass_delete=True)
+    assert all(r.ok for r in results["ph2"])

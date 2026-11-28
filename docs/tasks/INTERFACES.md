@@ -254,6 +254,12 @@ class Runner:
         actor: str,
         allow_mass_delete: bool = False,
     ) -> list[ItemResult]: ...  # MassDelete propagates
+    async def apply_all(
+        self, selected: Selection, actor: str, allow_mass_delete: bool = False
+    ) -> dict[str, list[ItemResult]]: ...
+    # Revert on every Replica (config order) that has an Item as Drift; Replica -> results.
+    # An unreachable Replica, or one the empty-Primary guard blocks, fails alone (MassDelete is
+    # caught per Replica); one Check at the end.
     async def undo(self, entry_id: int, actor: str) -> ItemResult: ...
     async def run_forever(self) -> None: ...  # check at start, then every interval
     async def wait_for_gravity(self) -> None: ...  # tests: wait for background gravity runs

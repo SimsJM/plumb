@@ -18,5 +18,6 @@
   </ul>{% endif %}
 </div>
 {% endif %}
+{% if shared_total %}<p class="notice"><a href="/revert-all">Review Drift on every Replica</a>: {{ shared_total }} {{ "Item has" if shared_total == 1 else "Items have" }} Drift on two or more Replicas.</p>{% endif %}
 {% include "_instances.html" %}
 {% endblock %}
