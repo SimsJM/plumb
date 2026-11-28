@@ -46,6 +46,7 @@ These come from `docs/ROADMAP.md` and the product review of November 2026, not f
 | 18 | One Drift notification per Check | none |
 | 19 | Revert on every Replica | 17 |
 | 20 | Auto-revert | 17 (18 recommended) |
+| 20b | Harden Auto-revert | 20 |
 | 21 | Manage Instances after Setup | none |
 | 22 | Screenshots in the README | none |
 | 23 | Tidy the repo for open-source release | none |

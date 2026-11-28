@@ -68,3 +68,18 @@ def test_state_upsert_and_reopen(tmp_path):
     reopened = HistoryStore(path)
     assert reopened.get_state("ph2") == InstanceState("ph2", "ok", "", None)
     assert reopened.count() == 1
+
+
+def test_auto_revert_state_is_saved_loaded_and_deleted(tmp_path):
+    store = HistoryStore(tmp_path / "h.db")
+    store.save_auto_revert("ph2", "replica", {"stamp": 3})
+    store.save_auto_revert("ph1", "primary", {"counts": {"blocklists": 2}})
+    store.save_auto_revert("ph2", "replica", {"stamp": 4})
+    store.close()
+    store = HistoryStore(tmp_path / "h.db")  # a restart
+    assert store.load_auto_revert() == {
+        ("ph2", "replica"): {"stamp": 4},
+        ("ph1", "primary"): {"counts": {"blocklists": 2}},
+    }
+    store.save_auto_revert("ph2", "replica", None)
+    assert list(store.load_auto_revert()) == [("ph1", "primary")]

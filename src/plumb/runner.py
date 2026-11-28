@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+import re
 from datetime import UTC, datetime
 
 from .apply import (
@@ -17,21 +19,27 @@ from .apply import (
     undo_entry,
 )
 from .config import AppConfig, InstanceConfig
-from .diff import CheckResult, Drift, Status, compare, fingerprint, mark_conflicts
+from .diff import CheckResult, Drift, DriftKind, Status, compare, fingerprint, mark_conflicts
 from .history import HistoryStore, InstanceState
-from .items import Item, Key, Setting, identity
+from .items import SETTING_LABELS, Item, Key, Setting, identity, item_from_json, item_to_json
 from .notify import Event, Notifier, drift_summary, transitions
 from .pihole import ClientFactory, InstanceUnreachable, PiholeClient, PiholeError
 
 log = logging.getLogger(__name__)
 
 AUTO_TRIES = 2  # an Auto-revert and one retry; Drift that comes back again waits for a person
+WRITE_TRIES = 2  # failed Auto-revert writes of the same Drift before it waits for a person
+PRIMARY_MIN_UPTIME = 120  # seconds; a Primary that just restarted may not show all its Items yet
 LOOP_NOTE = (
     "keeps coming back after Auto-revert, so it's left as Drift. See Troubleshooting: "
     "“A Drift keeps coming back after a Revert”."
 )
-# (Primary's state, Replica's state, Auto-reverts so far) for one Item's Drift
-Tries = dict[tuple[Setting, Key], tuple[Item | None, Item | None, int]]
+SUDO_NOTE = (
+    " See Troubleshooting: “Reverting a local DNS or CNAME record fails with a permissions error”."
+)
+AUTH_ERROR = re.compile(r"HTTP 40[13]\b|forbidden|permission|unauthori[sz]ed|authentication", re.I)
+# (Primary's state, Replica's state, Auto-reverts that wrote, Auto-reverts that failed) per Drift
+Tries = dict[tuple[Setting, Key], tuple[Item | None, Item | None, int, int]]
 
 
 class Runner:
@@ -51,16 +59,66 @@ class Runner:
         self.item_counts: dict[str, dict[Setting, int]] = {}  # Replica -> its Items per setting
         self._lock = asyncio.Lock()
         self._tasks: set[asyncio.Task] = set()
-        # shortcut: in memory, so a restart forgets loops and held Undos; persist if that bites
+        # Auto-revert's state, kept in the store so a restart forgets no loop or held Undo
         self._auto_tries: dict[str, Tries] = {}  # Replica -> its Auto-reverted Drift
         self._auto_guarded: set[tuple[str, Setting]] = set()  # mass-deletes already notified
+        self._stamps: dict[str, int] = {}  # Replica -> gravity stamp once Plumb's writes settled
+        self._baseline: dict[Setting, int] = {}  # the Primary's Items from the last good Check
+        self._held: set[Setting] = set()  # Shared settings where a Primary drop holds deletions
+        self._saved: dict[tuple[str, str], dict | None] = {}
+        self._load_auto()
 
     async def replace_instances(self, instances: list[InstanceConfig], save) -> CheckResult:
         """Managing Instances: save the new Primary (first) and Replicas, then Check them."""
         async with self._lock:  # never mid-Check, mid-Revert or mid-Undo
             save(instances)
             self.cfg.primary, self.cfg.replicas = instances[0], instances[1:]
+            self._load_auto()  # forgets Instances removed, renamed or made Primary
         return await self.check()
+
+    # -- Auto-revert state -----------------------------------------------------------
+
+    def _load_auto(self) -> None:
+        primary = self.cfg.primary.name if self.cfg.primary else None
+        replicas = {r.name for r in self.cfg.replicas}
+        self._auto_tries, self._auto_guarded, self._stamps = {}, set(), {}
+        self._baseline, self._held = {}, set()
+        self._saved = self.history.load_auto_revert()
+        for (name, role), state in list(self._saved.items()):
+            if role == "primary" and name == primary:
+                self._baseline = {Setting(s): n for s, n in state["counts"].items()}
+                self._held = {Setting(s) for s in state["held"]}
+            elif role == "replica" and name in replicas:
+                self._auto_tries[name] = {
+                    (Setting(s), tuple(k)): (item_from_json(p), item_from_json(r), n, f)
+                    for s, k, p, r, n, f in state["tries"]
+                }
+                self._auto_guarded |= {(name, Setting(s)) for s in state["guarded"]}
+                if state["stamp"] is not None:
+                    self._stamps[name] = state["stamp"]
+            else:
+                self._save(name, role, None)
+
+    def _save(self, name: str, role: str, state: dict | None) -> None:
+        if self._saved.get((name, role)) != state:
+            self.history.save_auto_revert(name, role, state)
+            self._saved[name, role] = state
+
+    def _save_replica(self, name: str) -> None:
+        tries = [
+            [s.value, list(k), item_to_json(p), item_to_json(r), n, f]
+            for (s, k), (p, r, n, f) in self._auto_tries.get(name, {}).items()
+        ]
+        guarded = sorted(s.value for r, s in self._auto_guarded if r == name)
+        self._save(
+            name, "replica", {"tries": tries, "guarded": guarded, "stamp": self._stamps.get(name)}
+        )
+
+    def _save_primary(self) -> None:
+        counts = {s.value: n for s, n in self._baseline.items()}
+        held = sorted(s.value for s in self._held)
+        state = {"counts": counts, "held": held} if counts else None
+        self._save(self.cfg.primary.name, "primary", state)
 
     # -- Check -------------------------------------------------------------------
 
@@ -102,7 +160,7 @@ class Runner:
                 drift[rep.name] = []
                 unreachable.add(rep.name)
         drift = mark_conflicts(drift)
-        if auto and await self._auto_revert(drift, unreachable):
+        if auto and await self._auto_revert(item_counts(p_snap), drift, unreachable):
             return await self._check(auto=False)  # what's left after Auto-revert is the result
 
         statuses: dict[str, Status] = {primary: "ok"}
@@ -127,49 +185,114 @@ class Runner:
         self.latest = CheckResult(now, True, statuses, drift)
         return self.latest
 
-    async def _auto_revert(self, drift: dict[str, list[Drift]], unreachable: set[str]) -> bool:
+    def _primary_drop(self, counts: dict[Setting, int]) -> tuple[dict, set, list[str]]:
+        """The Primary's baseline and held Shared settings after this Check, and a line per new
+        hold. A held setting keeps its old baseline, or the next Check would see no drop."""
+        baseline, held, started = dict(self._baseline), set(self._held), []
+        for s, now in counts.items():
+            before = baseline.get(s)
+            if before is not None and s in held and now * 2 <= before:
+                continue  # not recovered yet
+            if before is not None and s not in held and now * 2 < before:
+                held.add(s)
+                label = SETTING_LABELS[s].lower()
+                started.append(
+                    f"The Primary's {label} dropped from {before} to {now} since the last Check. "
+                    f"Auto-revert won't delete {label} on Replicas until you Revert them yourself "
+                    "or the Primary recovers."
+                )
+                continue
+            held.discard(s)
+            baseline[s] = now
+        return baseline, held, started
+
+    async def _primary_settled(self) -> bool:
+        try:
+            async with self.client_factory(self.cfg.primary) as client:
+                return await client.ftl_uptime() >= PRIMARY_MIN_UPTIME
+        except (InstanceUnreachable, PiholeError):
+            return False
+
+    async def _read_stamp(self, name: str) -> int | None:
+        try:
+            async with self.client_factory(self.cfg.instance(name)) as client:
+                return await client.gravity_updated()
+        except (InstanceUnreachable, PiholeError):
+            return None
+
+    async def _auto_revert(
+        self, p_counts: dict[Setting, int], drift: dict[str, list[Drift]], unreachable: set[str]
+    ) -> bool:
         """Revert plain Drift on opted-in Replicas, under the lock. Returns whether it wrote."""
+        names = [r.name for r in self.cfg.replicas if r.auto_revert]
+        baseline, held, started = self._primary_drop(p_counts) if names else ({}, set(), [])
+        plans = []
+        for name in names:
+            if name in unreachable:
+                continue
+            old = self._auto_tries.get(name, {})
+            rows: list[tuple[Drift, int, int]] = []
+            for d in drift[name]:
+                if d.conflict:  # a person decides which Replica is right
+                    continue
+                prev = old.get((d.setting, d.key))
+                same = prev and prev[:2] == (d.primary_state, d.replica_state)
+                rows.append((d, *(prev[2:] if same else (0, 0))))
+
+            stamp = external = None
+            if any(1 <= n <= AUTO_TRIES for _, n, _ in rows):  # Drift back after a write
+                await self.wait_for_gravity()  # Plumb's own gravity records its stamp when done
+                stamp = await self._read_stamp(name)
+                external = (
+                    None not in (stamp, self._stamps.get(name)) and stamp != self._stamps[name]
+                )
+
+            tries: Tries = {}
+            lines: list[str] = []
+            todo: list[tuple[Drift, int, int]] = []
+            for d, n, f in rows:
+                if external and 1 <= n <= AUTO_TRIES:
+                    n -= 1  # a gravity Plumb didn't start dropped the write, so it isn't a try
+                tries[d.setting, d.key] = (d.primary_state, d.replica_state, n, f)
+                if n < AUTO_TRIES and f < WRITE_TRIES:
+                    if not (d.kind is DriftKind.EXTRA and d.setting in held):
+                        todo.append((d, n, f))
+                elif n == AUTO_TRIES:  # tell once, then stay quiet until it changes
+                    lines.append(f"{identity(d.setting, d.key)} {LOOP_NOTE}")
+                    tries[d.setting, d.key] = (d.primary_state, d.replica_state, n + 1, f)
+
+            hit = mass_delete(self.item_counts.get(name, {}), [d for d, *_ in todo])
+            for setting in hit:
+                if (name, setting) not in self._auto_guarded:
+                    lines.append(
+                        "Auto-revert skipped. " + mass_delete_message(name, {setting: hit[setting]})
+                    )
+            todo = [t for t in todo if t[0].setting not in hit]
+            plans.append((name, tries, set(hit), stamp, lines, todo))
+
+        if any(p[-1] for p in plans) and not await self._primary_settled():
+            log.info("Auto-revert waits: the Primary restarted under %ss ago", PRIMARY_MIN_UPTIME)
+            return False  # the next Check tries again
+
+        self._baseline, self._held = baseline, held
+        if self.cfg.primary:
+            self._save_primary()
         notes: list[tuple[str, str]] = []
         gravity: set[str] = set()
         wrote = False
-        for rep in self.cfg.replicas:
-            if not rep.auto_revert or rep.name in unreachable:
-                continue
-            old, tries = self._auto_tries.get(rep.name, {}), {}
-            lines: list[str] = []
-            todo: list[tuple[Drift, int]] = []
-            for d in drift[rep.name]:
-                if d.conflict:  # a person decides which Replica is right
-                    continue
-                k = (d.setting, d.key)
-                prev = old.get(k)
-                n = prev[2] if prev and prev[:2] == (d.primary_state, d.replica_state) else 0
-                tries[k] = (d.primary_state, d.replica_state, n)
-                if n < AUTO_TRIES:
-                    todo.append((d, n))
-                elif n == AUTO_TRIES:  # tell once, then stay quiet until it changes
-                    lines.append(f"{identity(d.setting, d.key)} {LOOP_NOTE}")
-                    tries[k] = (d.primary_state, d.replica_state, n + 1)
-            self._auto_tries[rep.name] = tries  # Drift that cleared or changed starts again
-
-            hit = mass_delete(self.item_counts.get(rep.name, {}), [d for d, _ in todo])
-            for setting in hit:
-                if (rep.name, setting) not in self._auto_guarded:
-                    lines.append(
-                        "Auto-revert skipped. "
-                        + mass_delete_message(rep.name, {setting: hit[setting]})
-                    )
-            self._auto_guarded = {g for g in self._auto_guarded if g[0] != rep.name}
-            self._auto_guarded |= {(rep.name, s) for s in hit}
-            todo = [(d, n) for d, n in todo if d.setting not in hit]
-
+        for name, tries, hit, stamp, lines, todo in plans:
+            self._auto_tries[name] = tries  # Drift that cleared or changed starts again
+            self._auto_guarded = {g for g in self._auto_guarded if g[0] != name}
+            self._auto_guarded |= {(name, s) for s in hit}
+            if stamp is not None:
+                self._stamps[name] = stamp
             if todo:
                 await self.wait_for_gravity()  # gravity drops writes made while it runs
-                seen = {(d.setting, d.key): d for d, _ in todo}
+                seen = {(d.setting, d.key): d for d, *_ in todo}
                 try:
-                    results, names = await apply_action(
+                    results, started_gravity = await apply_action(
                         "revert",
-                        rep.name,
+                        name,
                         list(seen),
                         seen,
                         self.cfg,
@@ -178,22 +301,42 @@ class Runner:
                         "auto",
                     )
                 except MassDelete as err:  # the Replica changed since its snapshot
-                    results, names = [], set()
+                    results, started_gravity = [], set()
                     lines.append(f"Auto-revert skipped. {err}")
                 wrote = True
-                gravity |= names
-                for d, n in todo:
-                    tries[d.setting, d.key] = (d.primary_state, d.replica_state, n + 1)
+                gravity |= started_gravity
+                by_key = {(r.setting, r.key): r for r in results}
+                for d, n, f in todo:
+                    r = by_key.get((d.setting, d.key))
+                    if r is None or r.ok:
+                        n += 1
+                    else:  # a failed write isn't another writer, so it isn't a try
+                        f += 1
+                        log.warning(
+                            "Auto-revert of %s failed: %s", identity(d.setting, d.key), r.message
+                        )
+                        if f == WRITE_TRIES:  # tell once, quoting the error
+                            error = r.message.removeprefix(f"{name}: ")
+                            if AUTH_ERROR.search(error):
+                                error += "." + SUDO_NOTE
+                            item = identity(d.setting, d.key)
+                            lines.append(f"Auto-revert couldn't write {item} to {name}: {error}")
+                    tries[d.setting, d.key] = (d.primary_state, d.replica_state, n, f)
                 done = [identity(r.setting, r.key) for r in results if r.ok]
                 if done:
                     lines.insert(0, f"Reverted {len(done)}: {', '.join(done)}")
-                lines += [
-                    f"Couldn't revert {identity(r.setting, r.key)}: {r.message}"
-                    for r in results
-                    if not r.ok
-                ]
+                if (
+                    name not in started_gravity
+                    and (now := await self._read_stamp(name)) is not None
+                ):
+                    self._stamps[name] = now  # Plumb's writes have settled
+            self._save_replica(name)
             if lines:
-                notes.append((rep.name, "\n".join(lines)))
+                notes.append((name, "\n".join(lines)))
+        if started:  # about the Primary, so told once, with the first opted-in Replica
+            mine = dict(notes)
+            mine[names[0]] = "\n".join([*started, *filter(None, [mine.get(names[0])])])
+            notes = list(mine.items())
         self._start_gravity(gravity)
         if notes:
             self.notifier.emit_grouped("auto_reverted", notes)
@@ -251,6 +394,8 @@ class Runner:
                 actor,
                 allow_mass_delete,
             )
+            if action == "revert":
+                self._accept_primary(results)
         self._start_gravity(gravity)
         await self.check()
         return results
@@ -282,11 +427,22 @@ class Runner:
                         allow_mass_delete,
                     )
                     gravity |= names
+                    self._accept_primary(out[rep.name])
                 except MassDelete as err:
                     out[rep.name] = [ItemResult(s, k, False, str(err)) for s, k in mine]
         self._start_gravity(gravity)
         await self.check()
         return out
+
+    def _accept_primary(self, results: list[ItemResult]) -> None:
+        """A person's Revert accepts the Primary's new state: lift a drop hold in that setting,
+        and the next Check takes the current count as the baseline."""
+        accepted = {r.setting for r in results if r.ok and r.entry_id is not None} & self._held
+        if accepted:
+            self._held -= accepted
+            for s in accepted:
+                self._baseline.pop(s, None)
+            self._save_primary()
 
     async def undo(self, entry_id: int, actor: str) -> ItemResult:
         async with self._lock:
@@ -298,7 +454,9 @@ class Runner:
             if result.ok and entry and entry.instance != self.cfg.primary.name:
                 # a person put this back on purpose, so Auto-revert leaves it as Drift
                 tries = self._auto_tries.setdefault(entry.instance, {})
-                tries[entry.setting, entry.item_key] = (entry.after, entry.before, AUTO_TRIES + 1)
+                hold = (entry.after, entry.before, AUTO_TRIES + 1, 0)
+                tries[entry.setting, entry.item_key] = hold
+                self._save_replica(entry.instance)
         self._start_gravity(gravity)
         await self.check()
         return result
@@ -317,7 +475,13 @@ class Runner:
     async def _gravity(self, name: str) -> None:
         try:
             async with self.client_factory(self.cfg.instance(name)) as client:
-                await client.run_gravity()
+                try:
+                    await client.run_gravity()
+                finally:  # so Plumb's own gravity never looks like one Pi-hole ran itself
+                    if name in self._auto_tries:
+                        with contextlib.suppress(InstanceUnreachable, PiholeError):
+                            self._stamps[name] = await client.gravity_updated()
+                        self._save_replica(name)
         except (InstanceUnreachable, PiholeError) as err:
             self.notifier.emit("gravity_failed", name, str(err))
         finally:

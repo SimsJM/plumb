@@ -96,6 +96,8 @@ class PiholeClient:
     async def update(self, item: Item) -> None: ...
     async def delete(self, item: Item) -> None: ...
     async def run_gravity(self, timeout: float = 600) -> None: ...  # raises PiholeError on failure
+    async def ftl_uptime(self) -> float: ...  # seconds since FTL started
+    async def gravity_updated(self) -> int: ...  # gravity.last_update, changes on a new gravity
 
 
 ClientFactory = Callable[[InstanceConfig], PiholeClient]
@@ -186,6 +188,9 @@ class HistoryStore:
     ) -> int: ...
     def get_state(self, name: str) -> InstanceState | None: ...
     def set_state(self, state: InstanceState) -> None: ...
+    # Auto-revert's state (task 20b), JSON per (Instance, "primary" | "replica"); None deletes
+    def load_auto_revert(self) -> dict[tuple[str, str], dict]: ...
+    def save_auto_revert(self, instance: str, role: str, state: dict | None) -> None: ...
 ```
 
 ## apply.py
@@ -251,6 +256,9 @@ class Runner:
     async def check(self) -> CheckResult: ...  # under the global lock
     # Auto-revert: then Reverts plain Drift (actor "auto") on Replicas with auto_revert, and
     # Checks again; skips mass-deletes, stale Checks, and Drift reverted twice already.
+    # Task 20b: its state is kept in the HistoryStore; it holds Extra deletions after a drop in
+    # the Primary's Items, waits while the Primary's FTL uptime is under 120 s, stops after 2
+    # failed writes, and a return after a gravity Plumb didn't start isn't a try.
     async def apply(
         self,
         action,

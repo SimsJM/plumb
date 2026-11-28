@@ -227,39 +227,41 @@ class PiholeClient:
             await asyncio.sleep(0.1)
         return False
 
-    async def _ftl_uptime(self) -> float:
+    async def ftl_uptime(self) -> float:
+        """Seconds since FTL last started."""
         return (await self._request("GET", "/api/info/ftl")).get("ftl", {}).get("uptime", 0)
 
     async def _write_cname(self, method: str, path: str) -> None:
         # Writing dns.cnameRecords makes FTL restart itself (about 1.5 s on 2025.04.0, sessions
         # kept). Its web server keeps answering while it shuts down, so "did it go away" can't
         # tell; FTL's uptime resetting can. Writes sent before it's back can be lost.
-        last = await self._ftl_uptime()
+        last = await self.ftl_uptime()
         await self._request(method, path)
 
         async def restarted() -> bool:
             nonlocal last
-            up = await self._ftl_uptime()
+            up = await self.ftl_uptime()
             back, last = up < last, up
             return back
 
         if not await self._wait_until(restarted):
-            await self._ftl_uptime()  # raises InstanceUnreachable if it never came back
+            await self.ftl_uptime()  # raises InstanceUnreachable if it never came back
             log.warning("%s: FTL didn't restart after a CNAME change", self.name)
 
     async def _current(self, item: Item) -> Item | None:
         names = {gid: name for name, gid in (await self.group_ids()).items()}
         return normalise(item.setting, await self._raw(item.setting), names).get(item.key)
 
-    async def _gravity_updated(self) -> int:
+    async def gravity_updated(self) -> int:
+        """gravity.last_update: changes each time FTL loads a rebuilt gravity database."""
         data = await self._request("GET", "/api/stats/summary")
         return data.get("gravity", {}).get("last_update", 0)
 
     async def run_gravity(self, timeout: float = 600) -> None:
-        before = await self._gravity_updated()
+        before = await self.gravity_updated()
 
         async def reloaded() -> bool:
-            return await self._gravity_updated() != before
+            return await self.gravity_updated() != before
 
         try:
             async with self._http.stream(

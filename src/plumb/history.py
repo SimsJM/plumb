@@ -35,6 +35,12 @@ CREATE TABLE IF NOT EXISTS instance_state (
   drift_fingerprint TEXT NOT NULL DEFAULT '',
   last_check_at     TEXT
 );
+CREATE TABLE IF NOT EXISTS auto_revert_state (
+  instance          TEXT NOT NULL,
+  role              TEXT NOT NULL CHECK (role IN ('primary','replica')),
+  state             TEXT NOT NULL,
+  PRIMARY KEY (instance, role)
+);
 """
 
 
@@ -196,4 +202,25 @@ class HistoryStore:
                     state.last_check_at.isoformat() if state.last_check_at else None,
                 ),
             )
+            self._db.commit()
+
+    def load_auto_revert(self) -> dict[tuple[str, str], dict]:
+        """Auto-revert's saved state, by (Instance, "primary" or "replica")."""
+        rows = self._db.execute("SELECT * FROM auto_revert_state").fetchall()
+        return {(r["instance"], r["role"]): json.loads(r["state"]) for r in rows}
+
+    def save_auto_revert(self, instance: str, role: str, state: dict | None) -> None:
+        """Replace one Instance's Auto-revert state; None deletes it."""
+        with self._lock:
+            if state is None:
+                self._db.execute(
+                    "DELETE FROM auto_revert_state WHERE instance = ? AND role = ?",
+                    (instance, role),
+                )
+            else:
+                self._db.execute(
+                    "INSERT OR REPLACE INTO auto_revert_state (instance, role, state)"
+                    " VALUES (?,?,?)",
+                    (instance, role, json.dumps(state)),
+                )
             self._db.commit()
