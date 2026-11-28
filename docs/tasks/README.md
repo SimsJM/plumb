@@ -36,6 +36,21 @@ One task per agent session, in numeric order. Each session reads **only** these 
 | 15 | Integration tests and CI | 14 |
 | 16 | Setup in the UI | 15 |
 
+### After v0.1
+
+These come from `docs/ROADMAP.md` and the product review of November 2026, not from SPEC.md. For these, ROADMAP.md and the task file are the source of truth.
+
+| # | Task | Depends on |
+|---|---|---|
+| 17 | Empty-Primary guard | none |
+| 18 | One Drift notification per Check | none |
+| 19 | Revert on every Replica | 17 |
+| 20 | Auto-revert | 17 (18 recommended) |
+| 21 | Manage Instances after Setup | none |
+| 22 | Screenshots in the README | none |
+| 23 | Tidy the repo for open-source release | none |
+| 24 | First release, v0.1.0 | 23 (17 and 22 recommended) |
+
 ## Rules for every task
 
 - Python 3.12+, using `uv run` for every command.
