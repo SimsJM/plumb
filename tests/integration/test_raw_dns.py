@@ -18,8 +18,8 @@ from plumb.runner import Runner
 
 pytestmark = pytest.mark.integration
 
-RAW_HOST = "192.168.50.10 NAS.lan"
-HOST_KEY = ("192.168.50.10", "nas.lan")
+RAW_HOST = "192.168.50.20 Raw-NAS.lan"
+HOST_KEY = ("192.168.50.20", "raw-nas.lan")
 RAW_CNAME = "Raw.LAN,Old.lan"
 RAW_CNAME_KEY = ("raw.lan",)
 PRIMARY_CNAME = Item(Setting.CNAMES, RAW_CNAME_KEY, {"target": "new.lan", "ttl": None})
@@ -74,9 +74,7 @@ async def test_revert_raw_dns_records(cfg):
         results = await runner.apply("revert", "replica", selection, "admin")
         assert all(r.ok for r in results), results
 
-        assert not [
-            h for h in raw_list(replica, "hosts") if "nas.lan" in h.lower() and "50.10" in h
-        ]
+        assert not [h for h in raw_list(replica, "hosts") if "raw-nas.lan" in h.lower()]
         assert [c.replace(" ", "").lower() for c in raw_list(replica, "cnameRecords")] == [
             "raw.lan,new.lan"
         ]
