@@ -77,3 +77,27 @@ def test_drift_summary():
     ]
     assert drift_summary(drift) == "3 Drift (2 blocklists, 1 domain rules)"
     assert drift_summary([]) == "no Drift"
+
+
+def test_grouped_three_replicas_one_message():
+    n, sent = notifier(public_url="https://plumb.lan")
+    n.emit_grouped("drift_found", [("ph2", "1 Drift"), ("ph3", "2 Drift"), ("ph4", "3 Drift")])
+    assert sent == [
+        (
+            "Plumb: Drift on 3 Replicas",
+            "ph2: 1 Drift\nph3: 2 Drift\nph4: 3 Drift\nhttps://plumb.lan/",
+        )
+    ]
+
+
+def test_grouped_one_replica_is_unchanged():
+    n, sent = notifier(public_url="https://plumb.lan")
+    n.emit_grouped("drift_found", [("ph2", "3 Drift")])
+    assert sent == [("Plumb: ph2 has Drift", "ph2: 3 Drift\nhttps://plumb.lan/replicas/ph2")]
+
+
+def test_grouped_respects_switch():
+    n, sent = notifier(NotificationEvents(drift_found=False))
+    n.emit_grouped("drift_found", [("ph2", "x"), ("ph3", "y")])
+    n.emit_grouped("drift_cleared", [("ph2", "x"), ("ph3", "y")])
+    assert [t for t, _ in sent] == ["Plumb: 2 Replicas are in step"]

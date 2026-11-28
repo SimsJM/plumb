@@ -11,7 +11,7 @@ from .config import AppConfig, InstanceConfig
 from .diff import CheckResult, Drift, Status, compare, fingerprint, mark_conflicts
 from .history import HistoryStore, InstanceState
 from .items import Setting
-from .notify import Notifier, drift_summary, transitions
+from .notify import Event, Notifier, drift_summary, transitions
 from .pihole import ClientFactory, InstanceUnreachable, PiholeClient, PiholeError
 
 log = logging.getLogger(__name__)
@@ -66,7 +66,7 @@ class Runner:
                 statuses={primary: "unreachable", **{r.name: "stale" for r in self.cfg.replicas}},
                 drift={r.name: prev_drift.get(r.name, []) for r in self.cfg.replicas},
             )
-            self._record_state(primary, "unreachable", None, now)
+            self._record_state(primary, "unreachable", None, now, {})
             self.latest = result
             return result
 
@@ -90,11 +90,14 @@ class Runner:
             else:
                 statuses[rep.name] = "drift" if drift[rep.name] else "ok"
 
-        self._record_state(primary, "ok", "", now)
+        grouped: dict[Event, list[tuple[str, str]]] = {}
+        self._record_state(primary, "ok", "", now, grouped)
         for rep in self.cfg.replicas:
             status = statuses[rep.name]
             fp = None if status == "unreachable" else fingerprint(drift[rep.name])
-            self._record_state(rep.name, status, fp, now, drift[rep.name])
+            self._record_state(rep.name, status, fp, now, grouped, drift[rep.name])
+        for event, items in grouped.items():  # one notification per event type, not per Replica
+            self.notifier.emit_grouped(event, items)
 
         for name in self.rebuilding:
             if statuses.get(name) in ("ok", "drift"):
@@ -108,6 +111,7 @@ class Runner:
         status: Status,
         fp: str | None,
         at: datetime,
+        grouped: dict[Event, list[tuple[str, str]]],
         drift: list[Drift] | None = None,
     ) -> None:
         prev = self.history.get_state(name)
@@ -117,12 +121,13 @@ class Runner:
         new = InstanceState(name, status, fp, at)
         for event in transitions(prev, new):
             if event in ("drift_found", "drift_cleared"):
-                body = f"{name}: {drift_summary(drift or [])}"
+                grouped.setdefault(event, []).append((name, drift_summary(drift or [])))
             elif event == "instance_unreachable":
-                body = f"{name} didn't answer. Check that its API is reachable."
+                self.notifier.emit(
+                    event, name, f"{name} didn't answer. Check that its API is reachable."
+                )
             else:
-                body = f"{name} is answering again."
-            self.notifier.emit(event, name, body)
+                self.notifier.emit(event, name, f"{name} is answering again.")
         self.history.set_state(new)
 
     # -- Apply / Undo --------------------------------------------------------------

@@ -36,6 +36,36 @@ async def test_check_statuses_and_drift_found_once(env):
     assert sent == ["Plumb: ph2 has Drift"]
 
 
+async def test_three_replicas_drifting_give_one_drift_found(tmp_path):
+    cfg = make_config(tmp_path, replicas=("ph2", "ph3", "ph4"))
+    fakes = {n: FakePihole(n) for n in ("ph1", "ph2", "ph3", "ph4")}
+    sent = []
+    notifier = Notifier(
+        NotificationsConfig(urls=["json://x"]), None, send=lambda t, b: sent.append(t)
+    )
+    runner = Runner(cfg, HistoryStore(tmp_path / "h.db"), notifier, fake_factory(fakes))
+    fakes["ph1"].put(bl("a"))
+    await runner.check()
+    assert sent == ["Plumb: Drift on 3 Replicas"]
+
+
+async def test_mixed_check_gives_one_found_and_one_cleared(env):
+    runner, fakes, sent = env
+    fakes["ph1"].put(bl("a"))
+    fakes["ph2"].put(bl("a"))
+    fakes["ph3"].put(bl("a"))
+    fakes["ph1"].put(bl("a"))
+    await runner.check()  # ph2 and ph3 are in step; nothing sent
+    sent.clear()
+    fakes["ph1"].put(bl("b"))  # both drift
+    await runner.check()
+    sent.clear()
+    fakes["ph2"].put(bl("b"))  # ph2 cleared
+    fakes["ph3"].put(bl("c"))  # ph3 drift changes
+    await runner.check()
+    assert sorted(sent) == ["Plumb: ph2 is in step", "Plumb: ph3 has Drift"]
+
+
 async def test_unreachable_then_recovered(env):
     runner, fakes, sent = env
     await runner.check()

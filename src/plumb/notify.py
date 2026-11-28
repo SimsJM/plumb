@@ -73,17 +73,32 @@ class Notifier:
             self._send = lambda title, body: client.notify(title=title, body=body)
 
     def emit(self, event: Event, instance: str, body: str) -> None:
+        title = f"Plumb: {instance} {EVENT_WORDS[event]}"
+        path = f"/replicas/{instance}" if event in ("drift_found", "drift_cleared") else "/"
+        self._deliver(event, title, body, path)
+
+    def emit_grouped(self, event: Event, items: list[tuple[str, str]]) -> None:
+        """One notification for several Replicas; items are (replica, drift_summary)."""
+        if len(items) == 1:
+            name, summary = items[0]
+            return self.emit(event, name, f"{name}: {summary}")
+        if not items:
+            return
+        n = len(items)
+        title = (
+            f"Plumb: Drift on {n} Replicas"
+            if event == "drift_found"
+            else f"Plumb: {n} Replicas are in step"
+        )
+        body = "\n".join(f"{name}: {summary}" for name, summary in items)
+        self._deliver(event, title, body, "/")
+
+    def _deliver(self, event: Event, title: str, body: str, path: str) -> None:
         if not self.cfg.urls or not getattr(self.cfg.events, event) or self._send is None:
             return
-        title = f"Plumb: {instance} {EVENT_WORDS[event]}"
         if self.public_url:
-            link = (
-                f"{self.public_url}/replicas/{instance}"
-                if event in ("drift_found", "drift_cleared")
-                else f"{self.public_url}/"
-            )
-            body = f"{body}\n{link}"
+            body = f"{body}\n{self.public_url}{path}"
         try:
             self._send(title, body)
         except Exception:
-            log.exception("notification %s for %s could not be sent", event, instance)
+            log.exception("notification %s (%s) could not be sent", event, title)
