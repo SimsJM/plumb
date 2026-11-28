@@ -17,6 +17,7 @@ def piholes():
             wait_until_up(url)
         yield URLS
     finally:
+        compose("logs", "--tail", "200")  # pytest shows this only when a test fails
         compose("down", "-v")
 
 

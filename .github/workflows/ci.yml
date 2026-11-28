@@ -30,9 +30,6 @@ jobs:
       - run: uv run pytest tests/integration -m integration -v
         env:
           PLUMB_INTEGRATION: "1"
-      - name: Pi-hole logs on failure
-        if: failure()
-        run: docker compose -f tests/integration/docker-compose.yml -p plumb-it logs --tail 200
 
   image:
     needs: test
