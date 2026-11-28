@@ -86,6 +86,7 @@ replicas:
     url: https://192.168.1.3
     password_env: PIHOLE2_PASSWORD
     verify_tls: false              # optional explicit opt-out; logged as a warning
+    auto_revert: false             # optional, Replicas only (v0.2, see §7.1)
   - name: pihole3
     url: http://192.168.1.4
     password_env: PIHOLE3_PASSWORD
@@ -101,6 +102,7 @@ notifications:
     instance_unreachable: true
     instance_recovered: true
     gravity_failed: true
+    auto_reverted: true
 ```
 
 Env vars: `PLUMB_CONFIG`, `PLUMB_SECRET_KEY` (session signing and Setup password encryption, required), `PLUMB_ADMIN_PASSWORD` (required when `auth: builtin`), plus each `password_env`.
@@ -208,13 +210,23 @@ The user selects Drift entries and picks an action. The action runs under the gl
 - Otherwise write `before` (deleting the Item if `before` is `None`), and record it as a new History entry with `action = undo`, `undo_of = <id>`.
 - An Undo entry can itself be undone.
 
+### 7.1 Auto-revert (v0.2, `docs/tasks/20-auto-revert.md`)
+
+For a Replica with `auto_revert: true`, every Check (scheduled, on startup, or after an action) does this under the lock, then Checks again:
+- Reverts its Drift that isn't a Conflict, with actor `auto`, only when the Primary answered in this Check.
+- Skips a whole Shared setting when the Revert would be a mass-delete (the empty-Primary guard), and says why in `auto_reverted`.
+- Reverts the same Drift at most twice (once, then one retry). If it comes back again, it's left as Drift and `auto_reverted` points to the Troubleshooting entry "A Drift keeps coming back after a Revert".
+- Leaves an Item that a person Undid as Drift until it changes.
+- Runs gravity as a manual Revert does. Drift it cleared in the same Check doesn't send `drift_found`.
+`auto_revert` on the Primary is a `ConfigError`, and making a Replica the Primary turns it off.
+
 ## 8. History (`history.py`)
 
 ```sql
 CREATE TABLE history (
   id          INTEGER PRIMARY KEY,
   at          TEXT NOT NULL,          -- ISO 8601 UTC
-  actor       TEXT NOT NULL,          -- "admin", or "anonymous" when auth: none
+  actor       TEXT NOT NULL,          -- "admin", "anonymous" when auth: none, "agent", or "auto"
   action      TEXT NOT NULL,          -- revert | promote | undo
   instance    TEXT NOT NULL,          -- Instance written to
   setting     TEXT NOT NULL,
@@ -246,6 +258,7 @@ Notifications fire on **state transitions only**, never on every Check:
 | `instance_unreachable` | Instance goes from reachable to unreachable |
 | `instance_recovered` | Instance goes from unreachable to reachable |
 | `gravity_failed` | a gravity run fails or times out |
+| `auto_reverted` | Auto-revert changed, skipped or stopped on something in this Check (one per Check) |
 
 Each event can be switched off in config. A message names the Instance and summarises what happened, for example "pihole2: 3 Drift (2 Blocklists, 1 Domain rule)", and links to the UI when `public_url` is set. A notification that fails to send is logged and never fails the Check.
 
@@ -335,4 +348,4 @@ Server-rendered with Jinja2 and htmx. Plain, readable CSS with no framework requ
 
 ## 15. Out of scope for v0.1
 
-Auto-revert, History retention, managing Instances in the UI, a settings page, two-way merging, tracking edits made directly on the Primary, Host settings, DHCP, AdGuard Home, and Teleporter.
+Auto-revert (since added in v0.2, §7.1), History retention, managing Instances in the UI, a settings page, two-way merging, tracking edits made directly on the Primary, Host settings, DHCP, AdGuard Home, and Teleporter.

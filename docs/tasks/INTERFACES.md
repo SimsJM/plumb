@@ -16,6 +16,7 @@ class InstanceConfig(BaseModel):          # pydantic v2
     ca_cert: Path | None = None
     verify_tls: bool = True
     allow_insecure_http: bool = False
+    auto_revert: bool = False             # Replicas only; ConfigError on the Primary
 
 class NotificationEvents(BaseModel):
     drift_found: bool = True
@@ -23,6 +24,7 @@ class NotificationEvents(BaseModel):
     instance_unreachable: bool = True
     instance_recovered: bool = True
     gravity_failed: bool = True
+    auto_reverted: bool = True
 
 class NotificationsConfig(BaseModel):
     urls: list[str] = []
@@ -142,7 +144,7 @@ def fingerprint(drift: list[Drift]) -> str          # stable hash; "" for no Dri
 class HistoryEntry:
     id: int | None
     at: datetime
-    actor: str  # "admin" or "anonymous"
+    actor: str  # "admin", "anonymous", "agent", or "auto" (Auto-revert)
     action: Literal["revert", "promote", "undo"]
     instance: str  # Instance written to
     setting: Setting
@@ -219,7 +221,7 @@ async def undo_entry(entry_id: int, cfg: AppConfig, history: HistoryStore,
 
 ```python
 Event = Literal["drift_found", "drift_cleared", "instance_unreachable",
-                "instance_recovered", "gravity_failed"]
+                "instance_recovered", "gravity_failed", "auto_reverted"]
 
 def transitions(prev: InstanceState | None, new: InstanceState) -> list[Event]
 
@@ -227,6 +229,7 @@ class Notifier:
     def __init__(self, cfg: NotificationsConfig, public_url: str | None,
                  send: Callable[[str, str], None] | None = None): ...   # send(title, body); default uses apprise
     def emit(self, event: Event, instance: str, body: str) -> None: ...  # respects cfg.events; never raises
+    def emit_grouped(self, event: Event, items: list[tuple[str, str]]) -> None: ...  # one message, (replica, text) each
 ```
 
 ## runner.py
@@ -246,6 +249,8 @@ class Runner:
     item_counts: dict[str, dict[Setting, int]]  # Replica -> item_counts() from its last Check
 
     async def check(self) -> CheckResult: ...  # under the global lock
+    # Auto-revert: then Reverts plain Drift (actor "auto") on Replicas with auto_revert, and
+    # Checks again; skips mass-deletes, stale Checks, and Drift reverted twice already.
     async def apply(
         self,
         action,

@@ -8,6 +8,7 @@
   <h1 class="page-title">{{ replica }} {{ status_badge(status) }}</h1>
   {{ check_form() }}
 </header>
+{% if cfg.instance(replica).auto_revert %}<p class="muted">Auto-revert on: Drift is Reverted after each Check. Conflicts, and Drift that keeps coming back, wait for you.</p>{% endif %}
 {% if latest %}<p class="muted">Last Check: {{ latest.at.strftime("%Y-%m-%d %H:%M UTC") }}</p>{% endif %}
 
 {% if error %}<p class="notice notice-error" role="alert">{{ error }}</p>{% endif %}

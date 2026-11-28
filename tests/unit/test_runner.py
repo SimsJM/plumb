@@ -4,7 +4,7 @@ import pytest
 from fakes import FakePihole, bl, dom, fake_factory, make_config
 from fastapi.testclient import TestClient
 
-from plumb.config import NotificationsConfig
+from plumb.config import NotificationEvents, NotificationsConfig
 from plumb.history import HistoryStore
 from plumb.items import Setting
 from plumb.main import create_app
@@ -202,3 +202,166 @@ async def test_apply_all_guard_blocks_one_replica_only(env):
     assert all(r.ok for r in results["ph3"])  # 5 of 26 is under half
     results = await runner.apply_all(sel, "admin", allow_mass_delete=True)
     assert all(r.ok for r in results["ph2"])
+
+
+# -- Auto-revert -----------------------------------------------------------------------
+
+
+def auto_runner(tmp_path, fakes, auto=("ph2",), events=None):
+    cfg = make_config(tmp_path, replicas=("ph2", "ph3"))
+    for rep in cfg.replicas:
+        rep.auto_revert = rep.name in auto
+    sent = []
+    notify_cfg = NotificationsConfig(urls=["json://x"], events=events or NotificationEvents())
+    notifier = Notifier(notify_cfg, None, send=lambda t, b: sent.append((t, b)))
+    return Runner(cfg, HistoryStore(tmp_path / "h.db"), notifier, fake_factory(fakes)), sent
+
+
+def writes(fake):
+    return [c for c in fake.calls if c[0] in ("create", "update", "delete")]
+
+
+@pytest.fixture
+def fakes():
+    return {n: FakePihole(n) for n in ("ph1", "ph2", "ph3")}
+
+
+async def test_auto_revert_reverts_plain_drift_with_actor_auto(tmp_path, fakes):
+    runner, sent = auto_runner(tmp_path, fakes)
+    fakes["ph1"].put(bl("a"), dom("x.com"))
+    result = await runner.check()
+    assert fakes["ph2"].get(Setting.BLOCKLISTS, ("a", "block"))
+    assert fakes["ph2"].get(Setting.DOMAINS, ("x.com", "deny", "exact"))
+    entries = runner.history.list()
+    assert len(entries) == 2
+    assert {(e.actor, e.action, e.instance, e.ok) for e in entries} == {
+        ("auto", "revert", "ph2", True)
+    }
+    assert result.statuses["ph2"] in ("ok", "rebuilding")
+    assert result.drift["ph2"] == []
+    await runner.wait_for_gravity()
+    assert ("gravity",) in fakes["ph2"].calls  # as for a manual Revert
+    titles = [t for t, _ in sent]
+    # no drift_found for ph2: Auto-revert cleared it in the same cycle
+    assert sorted(titles) == ["Plumb: ph2 was Auto-reverted", "Plumb: ph3 has Drift"]
+    body = dict(sent)["Plumb: ph2 was Auto-reverted"]
+    assert "Reverted 2: a · block, x.com · deny exact" in body
+
+
+async def test_auto_revert_leaves_conflicts_alone(tmp_path, fakes):
+    runner, sent = auto_runner(tmp_path, fakes, auto=("ph2", "ph3"))
+    fakes["ph1"].put(bl("a"))
+    fakes["ph2"].put(bl("a", comment="two"))
+    fakes["ph3"].put(bl("a", comment="three"))
+    result = await runner.check()
+    assert writes(fakes["ph2"]) == [] and writes(fakes["ph3"]) == []
+    assert result.drift["ph2"][0].conflict and result.statuses["ph2"] == "drift"
+    assert all("Auto-revert" not in t for t, _ in sent)
+
+
+async def test_auto_revert_leaves_a_replica_that_isnt_opted_in(tmp_path, fakes):
+    runner, _ = auto_runner(tmp_path, fakes, auto=())
+    fakes["ph1"].put(bl("a"))
+    result = await runner.check()
+    assert writes(fakes["ph2"]) == [] and writes(fakes["ph3"]) == []
+    assert result.statuses["ph2"] == "drift" and runner.history.count() == 0
+
+
+async def test_auto_revert_never_writes_when_the_primary_is_stale(tmp_path, fakes):
+    runner, _ = auto_runner(tmp_path, fakes)
+    await runner.check()
+    fakes["ph1"].unreachable = True
+    fakes["ph2"].put(bl("extra"))
+    result = await runner.check()
+    assert result.statuses["ph2"] == "stale"
+    assert writes(fakes["ph2"]) == [] and runner.history.count() == 0
+
+
+async def test_auto_revert_skips_a_mass_delete_and_notifies_once(tmp_path, fakes):
+    runner, sent = auto_runner(tmp_path, fakes)
+    fakes["ph1"].put(bl("keep"), dom("x.com"))
+    fakes["ph2"].put(bl("keep"), *[bl(f"x{i}") for i in range(5)])
+    result = await runner.check()
+    assert all(fakes["ph2"].get(Setting.BLOCKLISTS, (f"x{i}", "block")) for i in range(5))
+    assert not any(c[0] == "delete" for c in fakes["ph2"].calls)
+    assert fakes["ph2"].get(Setting.DOMAINS, ("x.com", "deny", "exact"))  # other settings go on
+    assert len(result.drift["ph2"]) == 5
+    body = dict(sent)["Plumb: ph2 was Auto-reverted"]
+    assert "Auto-revert skipped" in body and "would delete 5 blocklists from ph2" in body
+    sent.clear()
+    await runner.check()
+    assert sent == [] and not any(c[0] == "delete" for c in fakes["ph2"].calls)
+
+
+async def test_auto_revert_drift_that_comes_back_stops_after_one_retry(tmp_path, fakes):
+    runner, sent = auto_runner(tmp_path, fakes)
+    fakes["ph1"].put(bl("a"))
+    for _ in range(2):
+        await runner.check()  # an Auto-revert, then one retry
+        assert fakes["ph2"].get(Setting.BLOCKLISTS, ("a", "block"))
+        fakes["ph2"].remove(bl("a"))  # something else keeps writing to ph2
+    sent.clear()
+    result = await runner.check()
+    assert fakes["ph2"].get(Setting.BLOCKLISTS, ("a", "block")) is None
+    assert len(writes(fakes["ph2"])) == 2 and result.drift["ph2"]
+    body = dict(sent)["Plumb: ph2 was Auto-reverted"]
+    assert "keeps coming back" in body and "A Drift keeps coming back after a Revert" in body
+    sent.clear()
+    await runner.check()
+    assert sent == [] and len(writes(fakes["ph2"])) == 2  # told once, no third write
+    fakes["ph1"].put(bl("a", comment="new"))  # the Drift changed, so Auto-revert tries again
+    await runner.check()
+    assert fakes["ph2"].get(Setting.BLOCKLISTS, ("a", "block")).fields["comment"] == "new"
+
+
+async def test_auto_revert_after_restart_reverts_only_plain_drift_once(tmp_path, fakes):
+    """Plumb Checks on startup; a fast restart must never cause extra or destructive writes."""
+    first, _ = auto_runner(tmp_path, fakes, auto=("ph2", "ph3"))
+    await first.check()
+    fakes["ph1"].put(bl("plain"), bl("c"))
+    fakes["ph2"].put(bl("c", comment="two"))
+    fakes["ph3"].put(bl("c", comment="three"))  # a Conflict on c
+
+    restarted, sent = auto_runner(tmp_path, fakes, auto=("ph2", "ph3"))
+    result = await restarted.check()
+    for name in ("ph2", "ph3"):
+        assert writes(fakes[name]) == [("create", Setting.BLOCKLISTS, ("plain", "block"))]
+        assert [d.key for d in result.drift[name]] == [("c", "block")]
+    assert "Plumb: Auto-revert on 2 Replicas" in [t for t, _ in sent]
+
+    again, _ = auto_runner(tmp_path, fakes, auto=("ph2", "ph3"))  # restart again
+    await again.check()
+    await again.check()
+    assert len(writes(fakes["ph2"])) == 1 and len(writes(fakes["ph3"])) == 1  # idempotent
+    assert again.history.count() == 2
+
+
+async def test_auto_revert_after_restart_with_an_empty_primary_deletes_nothing(tmp_path, fakes):
+    fakes["ph2"].put(*[bl(f"x{i}") for i in range(6)])  # the Primary came back reset
+    runner, _ = auto_runner(tmp_path, fakes)
+    await runner.check()
+    assert writes(fakes["ph2"]) == []
+    assert len(fakes["ph2"].state[Setting.BLOCKLISTS]) == 6
+
+
+async def test_undo_of_an_auto_entry_works_and_is_not_reverted_again(tmp_path, fakes):
+    runner, _ = auto_runner(tmp_path, fakes)
+    fakes["ph1"].put(dom("x.com"))
+    await runner.check()
+    (entry,) = runner.history.list()
+    assert entry.actor == "auto"
+    result = await runner.undo(entry.id, "admin")
+    assert result.ok
+    assert fakes["ph2"].get(Setting.DOMAINS, ("x.com", "deny", "exact")) is None
+    assert runner.latest.statuses["ph2"] == "drift"  # left for a person, not reverted again
+    await runner.check()
+    assert fakes["ph2"].get(Setting.DOMAINS, ("x.com", "deny", "exact")) is None
+    assert [e.action for e in runner.history.list()] == ["undo", "revert"]
+
+
+async def test_auto_reverted_event_can_be_switched_off(tmp_path, fakes):
+    runner, sent = auto_runner(tmp_path, fakes, events=NotificationEvents(auto_reverted=False))
+    fakes["ph1"].put(bl("a"))
+    await runner.check()
+    assert fakes["ph2"].get(Setting.BLOCKLISTS, ("a", "block"))  # still Reverted
+    assert [t for t, _ in sent] == ["Plumb: ph3 has Drift"]

@@ -163,3 +163,14 @@ def test_example_config_loads(tmp_path):
     cfg = load(tmp_path, example, env)
     assert cfg.notifications.urls
     assert cfg.notifications.events.drift_found
+
+
+def test_auto_revert_is_for_replicas_only(tmp_path):
+    data = base()
+    data["replicas"][0]["auto_revert"] = True
+    cfg = load(tmp_path, data)
+    assert cfg.replicas[0].auto_revert and not cfg.primary.auto_revert
+    assert cfg.notifications.events.auto_reverted
+    data["primary"]["auto_revert"] = True
+    with pytest.raises(ConfigError, match="primary.auto_revert"):
+        load(tmp_path, data)
