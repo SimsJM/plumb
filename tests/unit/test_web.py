@@ -369,3 +369,35 @@ def test_tab_from_an_older_deploy_reloads_on_its_next_page_change(tmp_path):
         "HX-Redirect"
         not in client.get("/history", headers={**boosted, "X-Plumb-Build": BUILD}).headers
     )
+
+
+# -- Empty-Primary guard -------------------------------------------------------------------
+
+
+def _mass(tmp_path, n=5):
+    client, runner, fakes = build(tmp_path)
+    fakes["ph2"].put(*[bl(f"x{i}") for i in range(n)])
+    check(runner)
+    items = [f"blocklists|{json.dumps([f'x{i}', 'block'])}" for i in range(n)]
+    return client, fakes, items
+
+
+def test_mass_delete_revert_needs_confirmation(tmp_path):
+    client, fakes, items = _mass(tmp_path)
+    data = {"csrf_token": csrf(client, "/replicas/ph2"), "action": "revert", "item": items}
+    r = client.post("/replicas/ph2/apply", data=data, follow_redirects=False)
+    assert r.status_code == 400 and "would delete 5 blocklists from ph2" in r.text
+    assert len(fakes["ph2"].state[Setting.BLOCKLISTS]) == 5
+    r = client.post(
+        "/replicas/ph2/apply", data={**data, "confirm_mass_delete": "1"}, follow_redirects=False
+    )
+    assert r.status_code == 303 and not fakes["ph2"].state[Setting.BLOCKLISTS]
+
+
+def test_mass_delete_banner_only_when_rule_met(tmp_path):
+    client, _, _ = _mass(tmp_path)
+    page = client.get("/replicas/ph2").text
+    assert "The Primary has almost no blocklists" in page and "Warning:" in page
+    client, _, _ = _mass(tmp_path / "small", n=4)
+    page = client.get("/replicas/ph2").text
+    assert "The Primary has almost no" not in page

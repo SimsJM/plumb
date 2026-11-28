@@ -201,8 +201,15 @@ class ItemResult:
 async def apply_action(action: Literal["revert", "promote"], replica: str, selected: Selection,
                        seen: dict[tuple[Setting, Key], Drift], cfg: AppConfig,
                        history: HistoryStore, client_factory: ClientFactory,
-                       actor: str) -> tuple[list[ItemResult], set[str]]
+                       actor: str, allow_mass_delete: bool = False
+                       ) -> tuple[list[ItemResult], set[str]]
     # returns (results, names of Instances whose BLOCKLISTS changed -> need gravity)
+    # raises MassDelete before any write for a mass-delete Revert unless allow_mass_delete
+
+class MassDelete(Exception): ...         # message explains the rule
+def item_counts(snapshot: Snapshot) -> dict[Setting, int]       # leaves out the Default group
+def mass_delete(counts: Mapping[Setting, int], drift: Iterable[Drift]) -> dict[Setting, int]
+    # Settings where the Extra Items are over half of counts[setting] and at least 5
 
 async def undo_entry(entry_id: int, cfg: AppConfig, history: HistoryStore,
                      client_factory: ClientFactory, actor: str) -> tuple[ItemResult, set[str]]
@@ -236,11 +243,17 @@ class Runner:
 
     latest: CheckResult | None
     rebuilding: set[str]  # Instances currently running gravity
+    item_counts: dict[str, dict[Setting, int]]  # Replica -> item_counts() from its last Check
 
     async def check(self) -> CheckResult: ...  # under the global lock
     async def apply(
-        self, action, replica: str, selected: Selection, actor: str
-    ) -> list[ItemResult]: ...
+        self,
+        action,
+        replica: str,
+        selected: Selection,
+        actor: str,
+        allow_mass_delete: bool = False,
+    ) -> list[ItemResult]: ...  # MassDelete propagates
     async def undo(self, entry_id: int, actor: str) -> ItemResult: ...
     async def run_forever(self) -> None: ...  # check at start, then every interval
     async def wait_for_gravity(self) -> None: ...  # tests: wait for background gravity runs

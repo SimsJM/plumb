@@ -39,6 +39,7 @@ Plumb compares blocklists, domain rules, groups, clients, local DNS records and 
 - **Review before anything changes.** The Drift view shows the Primary and Replica values side by side, with the changed fields highlighted. Nothing is written until you choose.
 - **No disruption to DNS.** Plumb writes only the Items you select, through Pi-hole's REST API. It never imports a Teleporter backup, which can restart Pi-hole's DNS service, and gravity is rebuilt only when a blocklist changed. See [ADR 0001](docs/adr/0001-item-level-api-apply.md).
 - **Conflicts are caught.** If two Replicas changed the same Item in different ways, Plumb marks it as a Conflict and allows only Revert.
+- **Guard against an empty Primary.** If a Revert would delete more than half of a Replica's Items in a Shared setting (and at least 5), the Drift view warns that the Primary may have been reset and asks for a second confirmation. Agents can't override it.
 - **History with Undo.** Every Revert, Promote and Undo is recorded with the Item's state before and after. Undo won't overwrite anything that has changed since.
 - **Honest results on slow networks.** If a Pi-hole makes a change but answers too late, Plumb reads the Item back before recording the outcome, so History matches what really happened.
 - **Notifications when something changes,** not on every Check: when Drift appears or clears, when an Instance stops or starts answering, and when a gravity rebuild fails. Delivery goes through [Apprise](https://github.com/caronc/apprise), so Gotify, ntfy, Discord, Home Assistant and about 100 other services work.
@@ -238,6 +239,7 @@ To report a vulnerability, open a private [security advisory](https://github.com
 | `Check skipped: Primary <name>: authentication failed` | The Primary rejected its app password. Make sure you clicked **Enable new app password** after creating it, that the right password is under the right `password_env`, and then run `docker compose up -d --force-recreate`. |
 | `Replica unreachable: <name>: ReadTimeout` | The Replica answered too slowly (Plumb waits 10 seconds). Check the load on the machine it runs on, because a busy host slows every container on it. |
 | A Revert says `<name> unreachable (ReadTimeout)` | The write timed out, and when Plumb read the Item back it hadn't changed. Run the Check again. If the change landed after all, the Drift will be gone. |
+| The Drift view warns "The Primary has almost no <setting>" | Most of that Replica's Items aren't on the Primary, which usually means the Primary was reset or reinstalled. Promote the Items, or restore the Primary, rather than Reverting. If you really mean to delete them, tick the confirmation in the review box. |
 | A Drift keeps coming back after a Revert | Something else is writing to that Replica, such as Teleporter, Nebula Sync or a person in the Pi-hole UI. Make edits only on the Primary. |
 | Reverting a local DNS or CNAME record fails with a permissions error | Turn on `webserver.api.app_sudo` on that Pi-hole (see [Pi-hole setup](#pi-hole-setup)). |
 | Plumb exits on startup | The last log line names the bad config field or the missing environment variable. |
