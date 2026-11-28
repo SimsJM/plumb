@@ -17,8 +17,6 @@ Plumb watches two or more Pi-hole v6 Instances. One is the **Primary**, the sour
 
 Plumb compares blocklists, domain rules, groups, clients, local DNS records and CNAME records. It never touches host settings such as interfaces, DHCP, upstream DNS servers or the web server.
 
-Built with AI coding agents; see [How Plumb is built](#how-plumb-is-built).
-
 <p align="center">
   <img src="docs/img/dashboard.png" alt="The Plumb Dashboard: two Replicas with Drift, one Conflict, and one Replica with Auto-revert on" width="900">
 </p>
@@ -277,7 +275,7 @@ Design docs: [glossary](GLOSSARY.md) · [spec](docs/SPEC.md) · [API notes](docs
 
 ## How Plumb is built
 
-I'm reasonably technical, but I'm not a developer. I built Plumb with AI coding agents (Claude Code) to solve my own problem, keeping my Pi-holes in step without the risk of a blind sync, and I hope it's useful to you too. I wrote the spec, the design decisions and the glossary, with AI helping to draft them, and I read every pull request before merging. The agents wrote the code and tests: 34 of the 36 non-merge commits on `main` carry a `Co-Authored-By: Claude` trailer, as of 28 November 2026. Plumb is checked by unit tests, by integration tests against real Pi-hole containers in CI, and by running every day on my own Pi-holes. As with any small project, read the code and keep backups: Plumb's History and Undo help, but they don't replace a backup. Plumb itself uses no AI at runtime, and its MCP server only lets an agent you choose talk to it.
+I built Plumb to solve my own problem: keeping my Pi-holes in step without the risk of a blind sync. I'm reasonably technical but not a developer, so I built it with AI coding agents (Claude Code). I wrote the spec, the design decisions and the glossary, with AI helping to draft them, and I read every pull request before merging. The agents wrote the code and tests (34 of the 36 non-merge commits on `main` as of 28 November 2026). Every change runs through unit tests and integration tests against real Pi-hole containers, and Plumb runs every day on my own Pi-holes. As with any small project, read the code and keep backups: History and Undo help, but they don't replace one. Plumb uses no AI at runtime, and its MCP server only talks to an agent you choose. I hope it's useful to you too.
 
 ## Contributing
 
