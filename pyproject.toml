@@ -6,7 +6,6 @@ build-backend = "hatchling.build"
 name = "plumb"
 version = "0.1.0"
 description = "Plumb: review-first Drift detection for Pi-hole v6 Instances"
-readme = "README.md"
 license = {file = "LICENSE"}
 authors = [{name = "Jamie"}]
 keywords = ["pihole", "pi-hole", "dns", "homelab", "self-hosted", "drift"]
