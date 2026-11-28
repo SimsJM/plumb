@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS history (
   error             TEXT
 );
 CREATE INDEX IF NOT EXISTS history_at ON history(at DESC);
+CREATE INDEX IF NOT EXISTS history_item ON history(instance, setting, item_key, id);
 CREATE TABLE IF NOT EXISTS instance_state (
   name              TEXT PRIMARY KEY,
   status            TEXT NOT NULL,
