@@ -27,9 +27,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --frozen
-      - run: uv run pytest tests/integration -m integration -v
+      - run: uv run pytest tests/integration -m integration -v --log-level=INFO
         env:
           PLUMB_INTEGRATION: "1"
+      - name: Pi-hole logs on failure
+        if: failure()
+        run: docker compose -f tests/integration/docker-compose.yml -p plumb-it logs -t --tail 300
 
   image:
     needs: test

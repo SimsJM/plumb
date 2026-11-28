@@ -71,6 +71,30 @@ async def test_revert_clears_drift_and_runs_gravity(env):
     assert runner.rebuilding == set()
 
 
+async def test_revert_waits_for_a_running_gravity(env, monkeypatch):
+    runner, fakes, _ = env
+    fakes["ph1"].put(bl("a"), bl("b"))
+    fakes["ph3"].put(bl("a"), bl("b"))
+    await runner.check()
+    release = asyncio.Event()
+    run_gravity = FakePihole.run_gravity
+
+    async def slow_gravity(self, timeout=600):
+        await release.wait()
+        await run_gravity(self, timeout)
+
+    monkeypatch.setattr(FakePihole, "run_gravity", slow_gravity)
+    await runner.apply("revert", "ph2", [(Setting.BLOCKLISTS, ("a", "block"))], "admin")
+    second = asyncio.create_task(
+        runner.apply("revert", "ph2", [(Setting.BLOCKLISTS, ("b", "block"))], "admin")
+    )
+    await asyncio.sleep(0.05)
+    assert fakes["ph2"].get(Setting.BLOCKLISTS, ("b", "block")) is None  # held back
+    release.set()
+    assert (await second)[0].ok
+    assert fakes["ph2"].get(Setting.BLOCKLISTS, ("b", "block")) is not None
+
+
 async def test_gravity_failure_notifies(env):
     runner, fakes, sent = env
     fakes["ph1"].put(bl("a"))

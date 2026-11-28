@@ -241,7 +241,12 @@ class PiholeClient:
         names = {gid: name for name, gid in (await self.group_ids()).items()}
         return normalise(item.setting, await self._raw(item.setting), names).get(item.key)
 
+    async def _gravity_updated(self) -> int:
+        data = await self._request("GET", "/api/stats/summary")
+        return data.get("gravity", {}).get("last_update", 0)
+
     async def run_gravity(self, timeout: float = 600) -> None:
+        before = await self._gravity_updated()
         try:
             async with self._http.stream(
                 "POST", "/api/action/gravity", headers=self._headers(), timeout=timeout
@@ -257,6 +262,14 @@ class PiholeClient:
             ) from err
         if any("[✗]" in line or "Error" in line for line in tail):
             raise PiholeError(f"{self.name}: gravity failed: {tail[-1].strip()}")
+        # The stream ends before FTL loads the new database (about 0.6 s on 2025.04.0), and a
+        # write in that gap gets a 2xx but is lost. last_update changes once FTL has loaded it.
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + RESTART_TIMEOUT
+        while await self._gravity_updated() == before:
+            if loop.time() >= deadline:
+                raise PiholeError(f"{self.name}: gravity finished but the new lists weren't loaded")
+            await asyncio.sleep(0.1)
 
 
 ClientFactory = Callable[[InstanceConfig], PiholeClient]

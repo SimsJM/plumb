@@ -120,6 +120,7 @@ class Runner:
         self, action, replica: str, selected: Selection, actor: str
     ) -> list[ItemResult]:
         async with self._lock:
+            await self.wait_for_gravity()  # gravity drops writes made while it runs
             seen = {
                 (d.setting, d.key): d
                 for d in (self.latest.drift.get(replica, []) if self.latest else [])
@@ -133,6 +134,7 @@ class Runner:
 
     async def undo(self, entry_id: int, actor: str) -> ItemResult:
         async with self._lock:
+            await self.wait_for_gravity()  # gravity drops writes made while it runs
             result, gravity = await undo_entry(
                 entry_id, self.cfg, self.history, self.client_factory, actor
             )

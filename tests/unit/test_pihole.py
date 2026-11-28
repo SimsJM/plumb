@@ -165,6 +165,10 @@ async def test_default_group_delete_makes_no_request(api):
 
 
 async def test_gravity_success_and_failure(api):
+    ticks = iter(range(100))  # last_update moves on every read: FTL has loaded the new lists
+    api.get("/api/stats/summary").mock(
+        side_effect=lambda _: httpx.Response(200, json={"gravity": {"last_update": next(ticks)}})
+    )
     route = api.post("/api/action/gravity")
     route.respond(200, text="[i] Building tree\n[✓] Done.\n")
     async with PiholeClient(CFG) as ph:
@@ -176,6 +180,22 @@ async def test_gravity_success_and_failure(api):
     route.respond(500)
     async with PiholeClient(CFG) as ph:
         with pytest.raises(PiholeError):
+            await ph.run_gravity()
+
+
+async def test_gravity_waits_until_ftl_loads_the_new_lists(api, monkeypatch):
+    stamps = iter([100, 100, 100, 200])  # before, then twice unchanged, then reloaded
+    summary = api.get("/api/stats/summary").mock(
+        side_effect=lambda _: httpx.Response(200, json={"gravity": {"last_update": next(stamps)}})
+    )
+    api.post("/api/action/gravity").respond(200, text="[✓] Done.\n")
+    async with PiholeClient(CFG) as ph:
+        await ph.run_gravity()
+    assert summary.call_count == 4
+    monkeypatch.setattr(pihole, "RESTART_TIMEOUT", 0.3)
+    api.get("/api/stats/summary").respond(json={"gravity": {"last_update": 100}})
+    async with PiholeClient(CFG) as ph:
+        with pytest.raises(PiholeError, match="weren't loaded"):
             await ph.run_gravity()
 
 

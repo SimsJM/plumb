@@ -37,7 +37,7 @@ Plumb compares blocklists, domain rules, groups, clients, local DNS records and 
 ## Features
 
 - **Review before anything changes.** The Drift view shows the Primary and Replica values side by side, with the changed fields highlighted. Nothing is written until you choose.
-- **No disruption to DNS.** Plumb writes only the Items you select, through Pi-hole's REST API. It doesn't import a Teleporter backup, so DNS isn't restarted, web sessions stay logged in, and gravity is rebuilt only when a blocklist changed. See [ADR 0001](docs/adr/0001-item-level-api-apply.md).
+- **No disruption to DNS.** Plumb writes only the Items you select, through Pi-hole's REST API. It never imports a Teleporter backup, which can restart Pi-hole's DNS service, and gravity is rebuilt only when a blocklist changed. See [ADR 0001](docs/adr/0001-item-level-api-apply.md).
 - **Conflicts are caught.** If two Replicas changed the same Item in different ways, Plumb marks it as a Conflict and allows only Revert.
 - **History with Undo.** Every Revert, Promote and Undo is recorded with the Item's state before and after. Undo won't overwrite anything that has changed since.
 - **Honest results on slow networks.** If a Pi-hole makes a change but answers too late, Plumb reads the Item back before recording the outcome, so History matches what really happened.
@@ -47,7 +47,7 @@ Plumb compares blocklists, domain rules, groups, clients, local DNS records and 
 
 ### Why not Nebula Sync?
 
-[Nebula Sync](https://github.com/lovelaze/nebula-sync) is good at copying one Pi-hole onto another on a timer. Plumb is for when you want to see each difference and decide what to do with it, without restarting DNS.
+[Nebula Sync](https://github.com/lovelaze/nebula-sync) is good at copying one Pi-hole onto another on a timer, with nothing to click. It copies whole categories without showing you what will change, and it has no record of past syncs, so a bad sync can't be undone. Plumb shows you each difference first, writes only the Items you choose, and keeps every change in a History you can Undo. The cost is that today you review each Drift yourself.
 
 ## Requirements
 
