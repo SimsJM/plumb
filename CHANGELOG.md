@@ -14,6 +14,7 @@ All notable changes to Plumb are listed here. The format follows [Keep a Changel
 
 ### Changed
 
+- Every review that includes a CNAME write (Revert, Promote, Undo, Review Drift on every Replica, turning Auto-revert on) says it restarts that Pi-hole's DNS for about 2 seconds each time. The README no longer claims "No disruption to DNS".
 - A Pi-hole that rejects Plumb's app password now shows **Login failed**, not Unreachable, and the message says to check the password instead of the network. It sends a new `login_failed` notification (on by default) instead of `instance_unreachable`.
 
 ## [0.1.0] - 2026-11-29
