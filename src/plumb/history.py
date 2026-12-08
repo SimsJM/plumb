@@ -36,6 +36,13 @@ CREATE TABLE IF NOT EXISTS instance_state (
   drift_fingerprint TEXT NOT NULL DEFAULT '',
   last_check_at     TEXT
 );
+CREATE TABLE IF NOT EXISTS setting_changes (
+  id                INTEGER PRIMARY KEY,
+  at                TEXT NOT NULL,
+  actor             TEXT NOT NULL,
+  instance          TEXT NOT NULL,
+  change            TEXT NOT NULL CHECK (change IN ('auto_revert_on','auto_revert_off'))
+);
 CREATE TABLE IF NOT EXISTS auto_revert_state (
   instance          TEXT NOT NULL,
   role              TEXT NOT NULL CHECK (role IN ('primary','replica')),
@@ -59,6 +66,17 @@ class HistoryEntry:
     undo_of: int | None
     ok: bool
     error: str | None
+
+
+@dataclass
+class SettingChange:
+    """A change to how Plumb treats an Instance, shown in History. Nothing to Undo."""
+
+    id: int | None
+    at: datetime
+    actor: str
+    instance: str
+    change: Literal["auto_revert_on", "auto_revert_off"]
 
 
 @dataclass
@@ -163,6 +181,64 @@ class HistoryStore:
     ) -> int:
         where, args = self._where(instance, action, setting)
         return self._db.execute(f"SELECT COUNT(*) FROM history{where}", args).fetchone()[0]  # noqa: S608
+
+    def record_change(self, change: SettingChange) -> None:
+        with self._lock:
+            cur = self._db.execute(
+                "INSERT INTO setting_changes (at, actor, instance, change) VALUES (?,?,?,?)",
+                (change.at.isoformat(), change.actor, change.instance, change.change),
+            )
+            self._db.commit()
+            change.id = cur.lastrowid
+
+    def timeline(
+        self,
+        *,
+        instance: str | None = None,
+        action: str | None = None,
+        setting: Setting | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[HistoryEntry | SettingChange], int]:
+        """History's page: writes and setting changes, newest first, and the total. An action or
+        Shared setting filter matches writes only; action "settings" matches changes only."""
+        changes = action in (None, "settings") and setting is None
+        writes = action != "settings"
+        where, args = self._where(instance, action if writes else None, setting)
+        parts, all_args = [], []
+        if writes:
+            parts.append(f"SELECT 'write' AS kind, id, at FROM history{where}")  # noqa: S608
+            all_args += args
+        if changes:
+            parts.append(
+                "SELECT 'change' AS kind, id, at FROM setting_changes"  # noqa: S608
+                + (" WHERE instance = ?" if instance else "")
+            )
+            all_args += [instance] if instance else []
+        union = " UNION ALL ".join(parts)
+        total = self._db.execute(f"SELECT COUNT(*) FROM ({union})", all_args).fetchone()[0]  # noqa: S608
+        rows = self._db.execute(
+            f"SELECT kind, id FROM ({union}) ORDER BY at DESC, id DESC LIMIT ? OFFSET ?",  # noqa: S608
+            (*all_args, limit, offset),
+        ).fetchall()
+        out: list[HistoryEntry | SettingChange] = []
+        for kind, row_id in rows:
+            if kind == "write":
+                out.append(self.get(row_id))
+            else:
+                r = self._db.execute(
+                    "SELECT * FROM setting_changes WHERE id = ?", (row_id,)
+                ).fetchone()
+                out.append(
+                    SettingChange(
+                        r["id"],
+                        datetime.fromisoformat(r["at"]),
+                        r["actor"],
+                        r["instance"],
+                        r["change"],
+                    )
+                )
+        return out, total
 
     def superseded(self, ids: list[int]) -> set[int]:
         """Of these entries, the ones a later successful change to the same Item replaced."""

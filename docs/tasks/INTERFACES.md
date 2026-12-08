@@ -158,6 +158,15 @@ class HistoryEntry:
 
 
 @dataclass
+class SettingChange:  # task 30: shown in History, nothing to Undo
+    id: int | None
+    at: datetime
+    actor: str
+    instance: str
+    change: Literal["auto_revert_on", "auto_revert_off"]
+
+
+@dataclass
 class InstanceState:
     name: str
     status: Status
@@ -185,6 +194,18 @@ class HistoryStore:
         action: str | None = None,
         setting: Setting | None = None,
     ) -> int: ...
+    def record_change(self, change: SettingChange) -> None: ...
+    # History's page: writes and setting changes newest first, plus the total. An action or
+    # Shared setting filter matches writes only; action "settings" matches changes only.
+    def timeline(
+        self,
+        *,
+        instance: str | None = None,
+        action: str | None = None,
+        setting: Setting | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[HistoryEntry | SettingChange], int]: ...
     def get_state(self, name: str) -> InstanceState | None: ...
     def set_state(self, state: InstanceState) -> None: ...
     # Auto-revert's state (task 20b), JSON per (Instance, "primary" | "replica"); None deletes
