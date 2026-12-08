@@ -66,4 +66,29 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 </form>
 {% endif %}
+
+{# Its own form: a shorter period deletes History, so it has its own confirmation #}
+<form method="post" action="/settings/retention" class="setup-form" id="retention">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <fieldset class="box" {% if from_yaml %}disabled{% endif %}>
+    <legend class="box-title">History</legend>
+    <label>Keep History for (days)
+      <input name="history_retention_days" type="number" min="1" step="1" value="{{ cfg.history_retention_days or '' }}" placeholder="Forever">
+      <span class="muted setup-hint">Leave blank to keep everything. Older rows are deleted once a day, and can't be undone.</span>
+    </label>
+    {% if not from_yaml %}<div class="action-row"><button type="submit" class="btn">Save History retention</button></div>{% endif %}
+  </fieldset>
+</form>
+{% if retention_confirm %}
+<form method="post" action="/settings/retention" class="box review notice notice-error" role="alert">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="history_retention_days" value="{{ retention_confirm.days }}">
+  <input type="hidden" name="confirm" value="1">
+  <p><strong>Warning:</strong> keeping History for {{ retention_confirm.days }} days deletes {{ retention_confirm.rows }} older {{ "row" if retention_confirm.rows == 1 else "rows" }} now. They can't be brought back, and their writes can't be undone any more.</p>
+  <div class="action-row">
+    <button type="submit" class="btn btn-danger">Delete {{ retention_confirm.rows }} {{ "row" if retention_confirm.rows == 1 else "rows" }} and save</button>
+    <a class="btn" href="/settings">Cancel</a>
+  </div>
+</form>
+{% endif %}
 {% endblock %}

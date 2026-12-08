@@ -108,7 +108,6 @@ def _entry(row: sqlite3.Row) -> HistoryEntry:
     )
 
 
-# shortcut: no retention, History is kept forever; add retention_days (ROADMAP v0.2)
 class HistoryStore:
     def __init__(self, path: Path):
         path = Path(path)
@@ -138,6 +137,24 @@ class HistoryStore:
                 + copy
                 + "DROP TABLE setting_changes_old;"
             )
+
+    def older_than(self, cutoff: datetime) -> int:
+        """How many History rows, writes and setting changes, are older than cutoff."""
+        at = cutoff.isoformat()  # ISO timestamps in UTC sort as text
+        return sum(
+            self._db.execute(f"SELECT COUNT(*) FROM {t} WHERE at < ?", (at,)).fetchone()[0]  # noqa: S608
+            for t in ("history", "setting_changes")
+        )
+
+    def prune(self, cutoff: datetime) -> int:
+        """Delete History rows older than cutoff (task 42). Returns how many went."""
+        with self._lock:
+            n = sum(
+                self._db.execute(f"DELETE FROM {t} WHERE at < ?", (cutoff.isoformat(),)).rowcount  # noqa: S608
+                for t in ("history", "setting_changes")
+            )
+            self._db.commit()
+        return n
 
     def close(self) -> None:
         self._db.close()

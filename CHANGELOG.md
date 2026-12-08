@@ -7,6 +7,7 @@ All notable changes to Plumb are listed here. The format follows [Keep a Changel
 ### Added
 
 - History records Instance changes: Replicas added and removed, Make Primary, each field changed by Edit (a password only as "changed"), and Manage these in the UI.
+- A History retention period (`history_retention_days`, or on the Settings page). Older rows are deleted once a day. Setting it asks first when rows would go, and History says how long it's kept. The default is still to keep everything.
 - `PLUMB_MCP_READ_TOKEN`: a second MCP token that reaches only the read tools, for agents that report but must never change DNS. `PLUMB_MCP_TOKEN` is unchanged.
 - **Manage these in the UI** on the Dashboard moves Instances set in `config.yml`, with their passwords, into the database, so you can edit them and switch Auto-revert on or off in the UI. Instances in both places no longer stop Plumb from starting: the ones in the database win, with a warning.
 - Turn Auto-revert on or off from a Replica's page or its Dashboard card, without Edit or a connection test. Turning it on while there's Drift shows the writes it will make first, then makes them. History records who turned it on or off, and the Action filter has **Setting change**.

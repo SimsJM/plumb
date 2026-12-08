@@ -15,13 +15,20 @@ from .config import AppConfig, NotificationsConfig
 from .setup import _fernet
 
 log = logging.getLogger("plumb")
-MANAGED = ("check_interval_seconds", "public_url", "check_for_updates", "notifications")
+MANAGED = (
+    "check_interval_seconds",
+    "public_url",
+    "check_for_updates",
+    "notifications",
+    "history_retention_days",
+)
 MIN_INTERVAL = 30
 LABELS = {
     "check_interval_seconds": "Check interval",
     "public_url": "Public URL",
     "check_for_updates": "Update notice",
     "notification_urls": "Notification URLs",
+    "history_retention_days": "History retention",
 }
 
 
@@ -32,6 +39,7 @@ def current(cfg: AppConfig) -> dict[str, Any]:
         "public_url": cfg.public_url,
         "check_for_updates": cfg.check_for_updates,
         "notifications": cfg.notifications.model_dump(),
+        "history_retention_days": cfg.history_retention_days,
     }
 
 
@@ -40,6 +48,7 @@ def apply(cfg: AppConfig, values: dict[str, Any]) -> None:
     cfg.public_url = values["public_url"] or None
     cfg.check_for_updates = bool(values["check_for_updates"])
     cfg.notifications = NotificationsConfig.model_validate(values["notifications"])
+    cfg.history_retention_days = values.get("history_retention_days")  # absent before task 42
 
 
 def changes(old: dict[str, Any], new: dict[str, Any]) -> list[tuple[str, str, str]]:
@@ -54,6 +63,10 @@ def changes(old: dict[str, Any], new: dict[str, Any]) -> list[tuple[str, str, st
     if old["check_interval_seconds"] != new["check_interval_seconds"]:
         before, after = old["check_interval_seconds"], new["check_interval_seconds"]
         out.append((LABELS["check_interval_seconds"], f"{before} s", f"{after} s"))
+    days = old.get("history_retention_days"), new.get("history_retention_days")
+    if days[0] != days[1]:
+        before, after = (f"{d} days" if d else "forever" for d in days)
+        out.append((LABELS["history_retention_days"], before, after))
     for key in ("public_url", "check_for_updates"):
         if old[key] != new[key]:
             out.append((LABELS[key], word(old[key]), word(new[key])))
