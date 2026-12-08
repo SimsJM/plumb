@@ -76,12 +76,12 @@ def test_changed_secret_key_prefills_setup(tmp_path):
     assert all(p.password is None for p in prefill)
 
 
-def test_instances_in_both_sources_is_an_error(tmp_path):
+def test_stored_instances_win_over_config_yml(tmp_path):
     InstanceStore(tmp_path / "plumb.db", KEY).save([inst("ph1"), inst("ph2")])
     cfg = empty_config(tmp_path)
     cfg.primary, cfg.replicas = inst("yaml1"), [inst("yaml2")]
-    with pytest.raises(ConfigError, match="both config.yml and the database"):
-        attach_stored_instances(cfg, InstanceStore(cfg.database, KEY))
+    assert attach_stored_instances(cfg, InstanceStore(cfg.database, KEY)) is None
+    assert [i.name for i in cfg.instances] == ["ph1", "ph2"]
 
 
 def test_stored_instances_load_at_startup(tmp_path):
@@ -305,6 +305,38 @@ def test_instances_from_config_yml_are_read_only(tmp_path):
     assert "set in <code>config.yml</code>" in page and "Add Replica" not in page
     token = page_csrf(client)
     assert client.post("/instances/ph2/primary", data={"csrf_token": token}).status_code == 409
+
+
+def yaml_client(tmp_path):
+    cfg = empty_config(tmp_path)
+    cfg.primary, cfg.replicas = inst("ph1", "pw1"), [inst("ph2", "pw2")]
+    fakes = {n: FakePihole(n) for n in ("ph1", "ph2")}
+    runner = Runner(
+        cfg, HistoryStore(cfg.database), Notifier(NotificationsConfig(), None), fake_factory(fakes)
+    )
+    return TestClient(create_app(cfg, runner=runner, start_scheduler=False)), cfg
+
+
+def test_move_copies_config_yml_instances_with_passwords(tmp_path):
+    client, cfg = yaml_client(tmp_path)
+    assert "Manage these in the UI" in client.get("/").text
+    page = client.post("/instances/move", data={"csrf_token": page_csrf(client)}).text
+    saved = stored(cfg)
+    assert [i.name for i in saved] == ["ph1", "ph2"]
+    assert [i.password.get_secret_value() for i in saved] == ["pw1", "pw2"]
+    assert "Your Instances are now managed here." in page and "Add Replica" in page
+    assert "ignores the ones in <code>config.yml</code>" in page
+    assert client.post("/instances/move", data={"csrf_token": page_csrf(client)}).status_code == 409
+
+
+def test_after_the_move_a_restart_uses_the_stored_instances(tmp_path):
+    client, cfg = yaml_client(tmp_path)
+    client.post("/instances/move", data={"csrf_token": page_csrf(client)})
+    InstanceStore(cfg.database, KEY).save([inst("ph1"), inst("ph2"), inst("ph3")])
+    restarted, cfg2 = yaml_client(tmp_path)  # config.yml still lists ph1 and ph2
+    assert [i.name for i in cfg2.instances] == ["ph1", "ph2", "ph3"]
+    page = restarted.get("/").text
+    assert "ignores the ones in <code>config.yml</code>" in page and "Add Replica" in page
 
 
 def test_auto_revert_checkbox_is_stored_per_replica(tmp_path):

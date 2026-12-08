@@ -4,6 +4,10 @@ All notable changes to Plumb are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Added
+
+- **Manage these in the UI** on the Dashboard moves Instances set in `config.yml`, with their passwords, into the database, so you can edit them and switch Auto-revert on or off in the UI. Instances in both places no longer stop Plumb from starting: the ones in the database win, with a warning.
+
 ## [0.1.0] - 2026-11-29
 
 First release.
