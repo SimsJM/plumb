@@ -20,6 +20,7 @@ All notable changes to Plumb are listed here. The format follows [Keep a Changel
 - Every review that includes a CNAME write (Revert, Promote, Undo, Review Drift on every Replica, turning Auto-revert on) says it restarts that Pi-hole's DNS for about 2 seconds each time. The README no longer claims "No disruption to DNS".
 - A notification about several Replicas links to each one (its Drift, or what Auto-revert changed there) instead of to the Dashboard.
 - A Pi-hole that rejects Plumb's app password now shows **Login failed**, not Unreachable, and the message says to check the password instead of the network. It sends a new `login_failed` notification (on by default) instead of `instance_unreachable`.
+- The MCP `list_history` tool also returns setting changes (Auto-revert on or off, Settings edits), each marked `kind: setting_change`; writes are marked `kind: write`.
 
 ### Fixed
 
