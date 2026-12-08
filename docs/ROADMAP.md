@@ -28,7 +28,7 @@
 
 ## Later
 
-- Settings page in the UI
+- Done (task 38): Settings page for the Check interval, notifications, public URL and update notice. Still in `config.yml`/`.env`: auth, bind, database, MCP and secrets.
 
 ## Agents
 

@@ -144,7 +144,7 @@ The runner needs an SSH `Host plumb-ct` entry pointing at the container. The ins
 
 ## Configuration
 
-All settings live in `config.yml`, which is optional: without it, every setting takes its default and the Instances come from Setup. Secrets live only in environment variables, or encrypted in the database for Instances entered in Setup. Plumb checks the config on startup and exits with a message that names the bad field.
+All settings live in `config.yml`, which is optional: without it, every setting takes its default and the Instances come from Setup. Secrets live only in environment variables, or encrypted in the database for Instances entered in Setup. The **Settings** page can change `check_interval_seconds`, `public_url`, `check_for_updates` and `notifications` instead. If `config.yml` sets any of them, choose **Manage these here** first: it copies them into the database (notification URLs encrypted), and from then on the saved values win, so remove those keys from `config.yml`. Plumb checks the config on startup and exits with a message that names the bad field.
 
 | Key | Default | What it does |
 |---|---|---|

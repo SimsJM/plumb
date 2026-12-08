@@ -168,8 +168,10 @@ class SettingChange:  # task 30: shown in History, nothing to Undo
     id: int | None
     at: datetime
     actor: str
-    instance: str
-    change: Literal["auto_revert_on", "auto_revert_off"]
+    instance: str  # "" for a setting that isn't about one Instance (task 38)
+    change: str  # "auto_revert_on", "auto_revert_off", or a setting's label (task 38)
+    before: str | None = None
+    after: str | None = None
 
 
 @dataclass
@@ -259,6 +261,7 @@ def transitions(prev: InstanceState | None, new: InstanceState) -> list[Event]
 class Notifier:
     def __init__(self, cfg: NotificationsConfig, public_url: str | None,
                  send: Callable[[str, str], None] | None = None): ...   # send(title, body); default uses apprise
+    def reconfigure(self, cfg: NotificationsConfig, public_url: str | None) -> None: ...  # task 38
     def emit(self, event: Event, instance: str, body: str) -> None: ...  # respects cfg.events; never raises
     def emit_grouped(self, event: Event, items: list[tuple[str, str]]) -> None: ...  # one message, (replica, text) each
 ```

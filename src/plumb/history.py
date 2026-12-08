@@ -40,8 +40,10 @@ CREATE TABLE IF NOT EXISTS setting_changes (
   id                INTEGER PRIMARY KEY,
   at                TEXT NOT NULL,
   actor             TEXT NOT NULL,
-  instance          TEXT NOT NULL,
-  change            TEXT NOT NULL CHECK (change IN ('auto_revert_on','auto_revert_off'))
+  instance          TEXT NOT NULL,  -- '' for a setting that isn't about one Instance
+  change            TEXT NOT NULL,  -- auto_revert_on, auto_revert_off, or a setting's label
+  before            TEXT,
+  after             TEXT
 );
 CREATE TABLE IF NOT EXISTS auto_revert_state (
   instance          TEXT NOT NULL,
@@ -76,7 +78,9 @@ class SettingChange:
     at: datetime
     actor: str
     instance: str
-    change: Literal["auto_revert_on", "auto_revert_off"]
+    change: str  # "auto_revert_on", "auto_revert_off", or a setting's label (task 38)
+    before: str | None = None
+    after: str | None = None
 
 
 @dataclass
@@ -114,8 +118,26 @@ class HistoryStore:
         self._lock = threading.Lock()
         with self._lock:
             self._db.execute("PRAGMA journal_mode=WAL")
+            self._widen_setting_changes()
             self._db.executescript(SCHEMA)
             self._db.commit()
+
+    def _widen_setting_changes(self) -> None:
+        """Task 30's table only allowed Auto-revert changes; rebuild it once, keeping its rows."""
+        row = self._db.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'setting_changes'"
+        ).fetchone()
+        if row and "CHECK (change IN" in row[0]:
+            copy = (
+                "INSERT INTO setting_changes (id, at, actor, instance, change)"  # noqa: S608
+                " SELECT id, at, actor, instance, change FROM setting_changes_old;"
+            )
+            self._db.executescript(
+                "ALTER TABLE setting_changes RENAME TO setting_changes_old;"
+                + SCHEMA
+                + copy
+                + "DROP TABLE setting_changes_old;"
+            )
 
     def close(self) -> None:
         self._db.close()
@@ -208,8 +230,16 @@ class HistoryStore:
     def record_change(self, change: SettingChange) -> None:
         with self._lock:
             cur = self._db.execute(
-                "INSERT INTO setting_changes (at, actor, instance, change) VALUES (?,?,?,?)",
-                (change.at.isoformat(), change.actor, change.instance, change.change),
+                "INSERT INTO setting_changes (at, actor, instance, change, before, after)"
+                " VALUES (?,?,?,?,?,?)",
+                (
+                    change.at.isoformat(),
+                    change.actor,
+                    change.instance,
+                    change.change,
+                    change.before,
+                    change.after,
+                ),
             )
             self._db.commit()
             change.id = cur.lastrowid
@@ -265,6 +295,8 @@ class HistoryStore:
                         r["actor"],
                         r["instance"],
                         r["change"],
+                        r["before"],
+                        r["after"],
                     )
                 )
         return out, total
