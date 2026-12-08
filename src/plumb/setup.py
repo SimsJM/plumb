@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from .config import AppConfig, ConfigError, InstanceConfig
 from .items import SETTING_LABELS
-from .pihole import InstanceUnreachable, PiholeClient, PiholeError
+from .pihole import InstanceUnreachable, LoginFailed, PiholeClient, PiholeError
 
 SCHEMA = "CREATE TABLE IF NOT EXISTS instances (pos INTEGER PRIMARY KEY, data TEXT NOT NULL)"
 
@@ -124,15 +124,13 @@ async def try_connection(inst: InstanceConfig, client_factory=PiholeClient) -> C
             f"{inst.name} didn't answer at {inst.url}. Check the URL and that the Pi-hole is "
             "running. A self-signed certificate needs “Don't verify TLS certificate”.",
         )
+    except LoginFailed:
+        if inst.password is None:
+            return ConnectionResult(False, f"{inst.name} needs a password. Enter its app password.")
+        return ConnectionResult(
+            False, f"{inst.name} rejected the password. Check the app password."
+        )
     except PiholeError as err:
-        if "authentication failed" in str(err):
-            if inst.password is None:
-                return ConnectionResult(
-                    False, f"{inst.name} needs a password. Enter its app password."
-                )
-            return ConnectionResult(
-                False, f"{inst.name} rejected the password. Check the app password."
-            )
         return ConnectionResult(
             False, f"{inst.name} answered, but reading its settings failed: {err}"
         )

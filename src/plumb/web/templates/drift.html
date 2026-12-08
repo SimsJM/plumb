@@ -40,6 +40,8 @@
 
 {% if not latest %}
 <p class="notice">No Check has run yet.</p>
+{% elif status == "login_failed" %}
+<p class="notice notice-unreachable" role="alert">{{ replica }} rejected Plumb's app password, so its Drift is unknown. Check the app password on the Pi-hole{% if manage %}, then Edit {{ replica }} on the <a href="/">Dashboard</a>{% else %}, then update it in <code>.env</code>{% endif %}.</p>
 {% elif status == "unreachable" %}
 <p class="notice notice-unreachable" role="alert">{{ replica }} didn't answer. Check that its API is reachable, then run the Check again.</p>
 {% elif not has_drift %}
