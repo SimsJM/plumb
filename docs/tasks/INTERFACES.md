@@ -311,11 +311,11 @@ class Runner:
 ## mcp_server.py
 
 ```python
-def build_mcp(cfg: AppConfig, runner: Runner) -> MCPServer   # tools; write tools only if cfg.mcp.allow_writes
-def mcp_asgi_app(mcp: MCPServer, token: str) -> ASGIApp      # stateless streamable HTTP behind a bearer check
+def build_mcp(cfg: AppConfig, runner: Runner, writes: bool = True) -> MCPServer  # write tools only if writes and cfg.mcp.allow_writes
+def mcp_asgi_app(servers: dict[str, MCPServer]) -> ASGIApp  # task 44: bearer token -> its server; stateless streamable HTTP
 ```
 
-`create_app` mounts it at `/mcp` only when `cfg.mcp_token` is set.
+`create_app` mounts it at `/mcp` only when `cfg.mcp_token` or `cfg.mcp_read_token` is set. The read token reaches a server built with `writes=False`.
 
 ## main.py
 

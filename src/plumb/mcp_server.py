@@ -76,10 +76,12 @@ def _result(r: ItemResult) -> dict[str, Any]:
     }
 
 
-def build_mcp(cfg: AppConfig, runner: Runner) -> MCPServer:
+def build_mcp(cfg: AppConfig, runner: Runner, writes: bool = True) -> MCPServer:
+    """The tools agents get. writes=False builds the read-only server for PLUMB_MCP_READ_TOKEN;
+    otherwise the write tools follow mcp.allow_writes."""
     mcp = MCPServer(name="plumb", title="Plumb", instructions=INSTRUCTIONS, version="0.1.0")
     read_only = ToolAnnotations(read_only_hint=True, open_world_hint=False)
-    writes = ToolAnnotations(
+    write_hint = ToolAnnotations(
         read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False
     )
 
@@ -195,7 +197,7 @@ def build_mcp(cfg: AppConfig, runner: Runner) -> MCPServer:
         chosen = names if instance is None else [instance]
         return {"instances": {name: await health_of(name) for name in chosen}}
 
-    if cfg.mcp.allow_writes:
+    if writes and cfg.mcp.allow_writes:
 
         async def apply(action: str, replica: str, drift_ids: list[str]) -> dict[str, Any]:
             need_replica(replica)
@@ -211,7 +213,7 @@ def build_mcp(cfg: AppConfig, runner: Runner) -> MCPServer:
                 raise ToolError(f"{err} An agent can't override this.") from None
             return {"action": action, "replica": replica, "results": [_result(r) for r in results]}
 
-        @mcp.tool(annotations=writes)
+        @mcp.tool(annotations=write_hint)
         async def revert(replica: str, drift_ids: list[str]) -> dict[str, Any]:
             """Revert: make the Replica's Items match the Primary. Changes live DNS on that
             Replica. drift_ids come from list_drift. Recorded in History; can be undone.
@@ -219,14 +221,14 @@ def build_mcp(cfg: AppConfig, runner: Runner) -> MCPServer:
             Replica (at least 5): that usually means the Primary was reset."""
             return await apply("revert", replica, drift_ids)
 
-        @mcp.tool(annotations=writes)
+        @mcp.tool(annotations=write_hint)
         async def promote(replica: str, drift_ids: list[str]) -> dict[str, Any]:
             """Promote: write the Replica's version of these Items to the Primary. Changes live
             DNS on the Primary, so only do this when the user wants the Replica's change kept.
             Refused for Conflicts. Recorded in History; can be undone."""
             return await apply("promote", replica, drift_ids)
 
-        @mcp.tool(annotations=writes)
+        @mcp.tool(annotations=write_hint)
         async def undo(entry_id: int) -> dict[str, Any]:
             """Undo one History entry by writing back the Item's earlier state. Refused if the
             Item changed since that entry."""
@@ -237,31 +239,39 @@ def build_mcp(cfg: AppConfig, runner: Runner) -> MCPServer:
 
 
 class BearerGuard:
-    """Only lets requests through that carry `Authorization: Bearer <PLUMB_MCP_TOKEN>`."""
+    """Sends each request to the MCP server its `Authorization: Bearer <token>` unlocks:
+    PLUMB_MCP_TOKEN's, or PLUMB_MCP_READ_TOKEN's read-only one. Anything else gets 401."""
 
-    def __init__(self, app: ASGIApp, token: str):
-        self.app = app
-        self.token = f"Bearer {token}".encode()
+    def __init__(self, apps: dict[str, ASGIApp]):
+        self.apps = [(f"Bearer {token}".encode(), app) for token, app in apps.items()]
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http":
-            sent = dict(scope["headers"]).get(b"authorization", b"")
-            if not hmac.compare_digest(sent, self.token):
-                await JSONResponse(
-                    {"error": "missing or wrong bearer token"},
-                    status_code=401,
-                    headers={"WWW-Authenticate": "Bearer"},
-                )(scope, receive, send)
-                return
-        await self.app(scope, receive, send)
+        if scope["type"] != "http":  # nothing to check; any server handles it the same
+            await self.apps[0][1](scope, receive, send)
+            return
+        sent = dict(scope["headers"]).get(b"authorization", b"")
+        # compare against every token, so timing doesn't reveal which one was close
+        matches = [app for token, app in self.apps if hmac.compare_digest(sent, token)]
+        if not matches:
+            await JSONResponse(
+                {"error": "missing or wrong bearer token"},
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )(scope, receive, send)
+            return
+        await matches[0](scope, receive, send)
 
 
-def mcp_asgi_app(mcp: MCPServer, token: str) -> ASGIApp:
-    # The bearer token is the protection here: browsers never attach it on their own, so
-    # DNS-rebinding checks (which need a fixed Host list) would only block LAN hostnames.
-    mcp.streamable_http_app(
-        stateless_http=True,
-        json_response=True,
-        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
-    )
-    return BearerGuard(StreamableHTTPASGIApp(mcp.session_manager), token)
+def mcp_asgi_app(servers: dict[str, MCPServer]) -> ASGIApp:
+    """/mcp for each bearer token and the server it reaches."""
+    apps = {}
+    for token, mcp in servers.items():
+        # The bearer token is the protection here: browsers never attach it on their own, so
+        # DNS-rebinding checks (which need a fixed Host list) would only block LAN hostnames.
+        mcp.streamable_http_app(
+            stateless_http=True,
+            json_response=True,
+            transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+        )
+        apps[token] = StreamableHTTPASGIApp(mcp.session_manager)
+    return BearerGuard(apps)

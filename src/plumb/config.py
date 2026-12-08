@@ -84,7 +84,8 @@ class AppConfig(BaseModel):
     check_for_updates: bool = True  # asks GitHub once a day whether a newer release is out
     secret_key: SecretStr
     admin_password: SecretStr | None = None
-    mcp_token: SecretStr | None = None  # /mcp is off unless this is set
+    mcp_token: SecretStr | None = None  # /mcp is off unless this or mcp_read_token is set
+    mcp_read_token: SecretStr | None = None  # task 44: read tools only, whatever allow_writes says
 
     @property
     def instances(self) -> list[InstanceConfig]:
@@ -180,6 +181,12 @@ def load_config(path: Path | None = None, env: Mapping[str, str] = os.environ) -
         if len(env["PLUMB_MCP_TOKEN"]) < 24:
             raise ConfigError("PLUMB_MCP_TOKEN: must be at least 24 characters")
         data["mcp_token"] = env["PLUMB_MCP_TOKEN"]
+    if env.get("PLUMB_MCP_READ_TOKEN"):
+        if len(env["PLUMB_MCP_READ_TOKEN"]) < 24:
+            raise ConfigError("PLUMB_MCP_READ_TOKEN: must be at least 24 characters")
+        if env["PLUMB_MCP_READ_TOKEN"] == env.get("PLUMB_MCP_TOKEN"):
+            raise ConfigError("PLUMB_MCP_READ_TOKEN: must differ from PLUMB_MCP_TOKEN")
+        data["mcp_read_token"] = env["PLUMB_MCP_READ_TOKEN"]
     if env.get("PLUMB_BIND"):
         data["bind"] = env["PLUMB_BIND"]
     if data.get("auth", "builtin") == "builtin" and not data.get("admin_password"):
@@ -208,7 +215,7 @@ def startup_warnings(cfg: AppConfig) -> list[str]:
     if cfg.mcp_token and cfg.mcp.allow_writes:
         warnings.append("MCP writes are on: agents with the token can Revert, Promote and Undo")
     if cfg.mcp.allow_writes and not cfg.mcp_token:
-        warnings.append("mcp.allow_writes is set but PLUMB_MCP_TOKEN isn't, so /mcp is off")
+        warnings.append("mcp.allow_writes is set but PLUMB_MCP_TOKEN isn't, so no agent can write")
     if cfg.bind != "127.0.0.1":
         warnings.append(f"listening on {cfg.bind}, not only localhost")
     return warnings
