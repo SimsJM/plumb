@@ -22,6 +22,7 @@ def build(tmp_path, **cfg_kw):
     cfg = make_config(tmp_path, auth="none", **cfg_kw)
     sent = []
     notifier = Notifier(NotificationsConfig(), None, send=lambda t, b: sent.append((t, b)))
+    notifier.sent = sent  # the tests read what was sent
     runner = Runner(
         cfg,
         HistoryStore(cfg.database),
@@ -140,3 +141,16 @@ async def test_update_watcher_reads_the_switch_each_pass(monkeypatch, on):
     await asyncio.sleep(0.01)
     task.cancel()
     assert state.update == ({"version": "9.9.9", "url": "x"} if on else None)
+
+
+def test_test_notification_sends_to_saved_urls(tmp_path):
+    client, _, runner = build(tmp_path)
+    client.post("/settings", data=form(client, notification_urls="json://a"))
+    page = client.post("/settings/test", data={"csrf_token": token(client)}).text
+    assert "Sent." in page
+    assert runner.notifier.sent[-1][0] == "Plumb: test notification"
+
+
+def test_test_notification_is_hidden_while_config_yml_sets_settings(tmp_path):
+    client, _, _ = build(tmp_path, check_interval_seconds=600)
+    assert "Send a test notification" not in client.get("/settings").text
