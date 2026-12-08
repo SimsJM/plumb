@@ -43,7 +43,7 @@ async def test_app_password_needs_app_sudo_for_config_writes(piholes):
     async with PiholeClient(main) as ph:
         assert await ph.config_writes_allowed() is True
 
-    app = main.model_copy(update={"password": new_app_password(url)})
+    app = InstanceConfig(name="replica", url=url, password=new_app_password(url), verify_tls=False)
     try:
         patch_api(url, {"app_sudo": False})
         async with PiholeClient(app) as ph:
