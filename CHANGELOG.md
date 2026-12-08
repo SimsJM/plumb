@@ -4,6 +4,10 @@ All notable changes to Plumb are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Added
+
+- Test connection and the Dashboard card say when a Pi-hole's `app_sudo` is off, because Plumb then can't write Local DNS or CNAME records there. Before, Setup said Connected and the first Revert failed.
+
 ### Changed
 
 - A Pi-hole that rejects Plumb's app password now shows **Login failed**, not Unreachable, and the message says to check the password instead of the network. It sends a new `login_failed` notification (on by default) instead of `instance_unreachable`.

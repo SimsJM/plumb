@@ -10,7 +10,7 @@ The integration tests haven't run yet, because Docker wasn't available on the ma
 - `PUT /api/config/dns/hosts/{value}` and `cnameRecords/{value}` adding an entry, and `DELETE` removing it
 - the gravity stream's failure marker (`[✗]`)
 - groups using `comment`, not v5's `description`
-- whether `webserver.api.app_sudo` is needed for config writes with an app password
+- whether `webserver.api.app_sudo` is needed for config writes with an app password, and whether `/api/auth` says `app-password correct` for one (`tests/integration/test_app_sudo.py`, task 32)
 
 ## Known behaviour
 

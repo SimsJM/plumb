@@ -110,6 +110,7 @@ class ConnectionResult:
     message: str
     counts: list[tuple[str, int]] = field(default_factory=list)
     no_api_password: bool = False
+    config_writes: bool | None = True  # False: app_sudo is off, so no Local DNS or CNAME writes
 
 
 async def try_connection(inst: InstanceConfig, client_factory=PiholeClient) -> ConnectionResult:
@@ -118,6 +119,7 @@ async def try_connection(inst: InstanceConfig, client_factory=PiholeClient) -> C
         async with client_factory(inst) as client:
             snap = await client.snapshot()
             no_pw = not client.has_api_password
+            config_writes = await client.config_writes_allowed()
     except InstanceUnreachable:
         return ConnectionResult(
             False,
@@ -137,7 +139,7 @@ async def try_connection(inst: InstanceConfig, client_factory=PiholeClient) -> C
     except Exception as err:  # noqa: BLE001 - any other failure is shown, never a 500
         return ConnectionResult(False, f"{inst.name} couldn't be read: {type(err).__name__}")
     counts = [(SETTING_LABELS[s], len(items)) for s, items in snap.items()]
-    return ConnectionResult(True, f"Connected to {inst.name}.", counts, no_pw)
+    return ConnectionResult(True, f"Connected to {inst.name}.", counts, no_pw, config_writes)
 
 
 async def try_all(

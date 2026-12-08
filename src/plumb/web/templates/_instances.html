@@ -51,6 +51,7 @@
       {% endif %}
       {% if status in STATUS_HELP %}<p class="muted">{{ STATUS_HELP[status] }}</p>{% endif %}
       <p class="muted"><code class="identity">{{ inst.url }}</code></p>
+      {% if config_writes.get(inst.name) is false %}<p class="notice">app_sudo is off, so Plumb can't write Local DNS or CNAME records to {{ inst.name }}. To Revert or Promote those, turn on <code>webserver.api.app_sudo</code> in Settings → All settings → Webserver and API.</p>{% endif %}
       {% if not is_primary %}{{ auto_revert_switch(inst.name, inst.auto_revert, drift.get(inst.name, []), card=True) }}{% endif %}
       {% if status in DOWN %}
       <p class="muted">Last answered: {{ answered[inst.name].strftime("%Y-%m-%d %H:%M UTC") if answered.get(inst.name) else "never" }}</p>

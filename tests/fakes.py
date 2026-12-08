@@ -26,6 +26,7 @@ class FakePihole:
         self.gravity_error: str | None = None
         self.sessions = 0
         self.has_api_password = True
+        self.app_sudo: bool | None = True  # what config_writes_allowed answers
 
     def put(self, *items: Item) -> None:
         for item in items:
@@ -57,6 +58,9 @@ class FakePihole:
         self._check()
         self.calls.append(("snapshot",))
         return copy.deepcopy(self.state)
+
+    async def config_writes_allowed(self) -> bool | None:
+        return self.app_sudo
 
     async def group_ids(self) -> dict[str, int]:
         return {key[0]: i for i, key in enumerate(self.state[Setting.GROUPS])}

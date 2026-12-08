@@ -155,6 +155,16 @@ def test_test_connection_endpoint(tmp_path):
     assert client.post("/setup/test", data=form(token, ("https://ph1", ""))).status_code == 400
 
 
+def test_test_connection_warns_when_app_sudo_is_off(tmp_path):
+    client, _, _, fakes = build(tmp_path)
+    fakes["ph2"].app_sudo = False
+    data = form(csrf(client), ("https://ph1", "pw1"), ("https://ph2", "pw2"), test="1")
+    result = client.post("/setup/test", data=data).text
+    assert "data-passed" in result and "app_sudo is off" in result
+    data["test"] = "0"
+    assert "app_sudo is off" not in client.post("/setup/test", data=data).text
+
+
 def test_finish_saves_checks_and_goes_home(tmp_path):
     client, cfg, runner, _ = build(tmp_path)
     data = form(csrf(client), ("https://ph1", "pw"), ("https://ph2", ""))

@@ -231,6 +231,18 @@ def test_rejected_password_says_so_not_didnt_answer(tmp_path):
     assert "ph1 rejected Plumb's app password, so the Check was skipped" in client.get("/").text
 
 
+def test_card_says_when_app_sudo_is_off(tmp_path):
+    client, runner, fakes = build(tmp_path)
+    fakes["ph1"].app_sudo = False
+    check(runner)
+    page = client.get("/").text
+    assert "app_sudo is off, so Plumb can't write Local DNS or CNAME records to ph1" in page
+    assert "records to ph2" not in page
+    fakes["ph1"].app_sudo = True
+    check(runner)
+    assert "app_sudo is off" not in client.get("/").text
+
+
 def test_revert_via_form(tmp_path):
     client, runner, fakes = build(tmp_path)
     fakes["ph1"].put(dom("x.com"))

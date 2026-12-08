@@ -46,6 +46,7 @@ class PiholeClient:
             base_url=cfg.url, verify=verify, timeout=TIMEOUT, transport=transport
         )
         self._sid: str | None = None
+        self._app_login = False  # logged in with an app password, which needs app_sudo for config
         self._group_ids: dict[str, int] | None = None
 
     # -- session ---------------------------------------------------------------
@@ -62,6 +63,7 @@ class PiholeClient:
                 raise LoginFailed(f"{self.name}: authentication failed")
             # A Pi-hole with no password set answers valid with no sid: no header is needed.
             self._sid = session.get("sid")
+            self._app_login = "app" in str(session.get("message", ""))
             if self._sid is None:
                 log.warning(
                     "%s has no API password set; anyone on the network can change it", self.name
@@ -85,6 +87,19 @@ class PiholeClient:
     def has_api_password(self) -> bool:
         """After login: False when the Pi-hole let us in without one (valid session, no sid)."""
         return self._sid is not None
+
+    async def config_writes_allowed(self) -> bool | None:
+        """Whether Plumb can write Local DNS and CNAME records here. They live in Pi-hole's
+        config, which an app password may change only with webserver.api.app_sudo on.
+        None when Pi-hole doesn't say."""
+        if self._sid is None or not self._app_login:
+            return True
+        try:
+            data = await self._request("GET", "/api/config/webserver/api/app_sudo")
+        except PiholeError:
+            return None
+        value = data.get("config", {}).get("webserver", {}).get("api", {}).get("app_sudo")
+        return value if isinstance(value, bool) else None
 
     def _headers(self) -> dict[str, str]:
         return {"X-FTL-SID": self._sid} if self._sid else {}

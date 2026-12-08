@@ -67,6 +67,7 @@ class Runner:
         self.latest: CheckResult | None = None
         self.rebuilding: set[str] = set()
         self.item_counts: dict[str, dict[Setting, int]] = {}  # Replica -> its Items per setting
+        self.config_writes: dict[str, bool | None] = {}  # Instance -> app_sudo answer, per Check
         self._lock = asyncio.Lock()
         self._tasks: set[asyncio.Task] = set()
         # Auto-revert's state, kept in the store so a restart forgets no loop or held Undo
@@ -146,7 +147,12 @@ class Runner:
 
     async def _snapshot(self, name: str):
         async with self.client_factory(self.cfg.instance(name)) as client:
-            return await client.snapshot()
+            snap = await client.snapshot()
+            try:
+                self.config_writes[name] = await client.config_writes_allowed()
+            except InstanceUnreachable:
+                self.config_writes.pop(name, None)  # unknown: say nothing rather than guess
+            return snap
 
     async def _check(self, auto: bool = True) -> CheckResult:
         now = datetime.now(UTC)
