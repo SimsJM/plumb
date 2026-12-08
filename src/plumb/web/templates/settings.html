@@ -4,6 +4,7 @@
 <header class="page-head"><h1 class="page-title">Settings</h1></header>
 {% if notice %}<p class="notice notice-ok" role="status" tabindex="-1" data-focus-on-load>{{ notice }}</p>{% endif %}
 {% if error %}<p class="notice notice-error" role="alert">{{ error }}</p>{% endif %}
+{% if test_message %}<p class="notice {{ 'notice-ok' if test_ok else 'notice-error' }}" role="{{ 'status' if test_ok else 'alert' }}">{{ test_message }}</p>{% endif %}
 {% if yaml_ignored %}<p class="notice" role="status">Plumb uses the settings saved here, so it ignores {{ yaml_ignored|join(", ") }} in <code>config.yml</code>. Remove {{ "it" if yaml_ignored|length == 1 else "them" }} from <code>config.yml</code>.</p>{% endif %}
 <p class="muted">Changes apply straight away and are recorded in <a href="/history?action=settings">History</a>. Secrets, the login, the bind address and the database path stay in <code>.env</code> and <code>config.yml</code>.</p>
 
@@ -49,6 +50,10 @@
       <input name="public_url" type="url" value="{{ cfg.public_url or '' }}" placeholder="http://192.168.1.10:8080" autocomplete="off">
       <span class="muted setup-hint">Where notification links point. Leave blank for no links.</span>
     </label>
+    {% if not from_yaml %}
+    <button type="submit" form="test-notification" class="btn">Send a test notification</button>
+    <p class="muted setup-hint">Sends to the saved URLs. Save new URLs first.</p>
+    {% endif %}
   </fieldset>
   <fieldset class="box" {% if from_yaml %}disabled{% endif %}>
     <legend class="box-title">Updates</legend>
@@ -56,4 +61,9 @@
   </fieldset>
   {% if not from_yaml %}<div class="action-row"><button type="submit" class="btn btn-primary">Save settings</button></div>{% endif %}
 </form>
+{% if not from_yaml %}
+<form id="test-notification" method="post" action="/settings/test" hidden>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+</form>
+{% endif %}
 {% endblock %}

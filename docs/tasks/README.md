@@ -70,6 +70,7 @@ These come from `docs/ROADMAP.md` and the product review of November 2026, not f
 | 44 | A read-only MCP token | none |
 | 38 | Settings page | 29, 30 |
 | 39 | Setting changes in MCP list_history | 38 |
+| 41 | Send a test notification | 38 |
 
 ## Rules for every task
 

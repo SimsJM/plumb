@@ -264,6 +264,7 @@ class Notifier:
     def reconfigure(self, cfg: NotificationsConfig, public_url: str | None) -> None: ...  # task 38
     def emit(self, event: Event, instance: str, body: str) -> None: ...  # respects cfg.events; never raises
     def emit_grouped(self, event: Event, items: list[tuple[str, str]]) -> None: ...  # one message, (replica, text) each
+    def send_test(self) -> tuple[bool, str]: ...  # task 41
 ```
 
 ## runner.py

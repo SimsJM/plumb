@@ -153,3 +153,27 @@ class Notifier:
             self._send(title, body)
         except Exception:
             log.exception("notification %s (%s) could not be sent", event, title)
+
+    def send_test(self) -> tuple[bool, str]:
+        """Send a test to the saved URLs now and say whether it worked. Blocking, on purpose."""
+        if not self.cfg.urls:
+            return False, "No notification URLs are saved."
+        title = "Plumb: test notification"
+        body = "Plumb can send you notifications."
+        if self.public_url:
+            body = f"{body}\n{self.public_url}/settings"
+        try:
+            if self._given is not None:
+                self._given(title, body)
+                return True, "Sent."
+            import apprise
+
+            client = apprise.Apprise()
+            for url in self.cfg.urls:
+                if not client.add(url):  # the message never includes the URL: it holds tokens
+                    return False, "Apprise doesn't recognise one of the saved URLs."
+            if client.notify(title=title, body=body):
+                return True, "Sent."
+            return False, "Apprise couldn't deliver it. Check the URLs, then save them again."
+        except Exception as err:
+            return False, f"Sending failed: {type(err).__name__}"

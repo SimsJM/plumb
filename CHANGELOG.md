@@ -14,6 +14,7 @@ All notable changes to Plumb are listed here. The format follows [Keep a Changel
 - A **Settings** page for the Check interval, notifications (URLs and events), the public URL and the update notice. Changes apply at once and are recorded in History with before → after. Notification URLs are stored encrypted and never shown back. Settings in `config.yml` move here with **Manage these here**.
 - **Select all Drift** on a Replica's page ticks every Item a Revert can take, across all Shared settings, leaving out Conflicts. Before, you ticked **All** once per setting.
 - An MCP tool, `blocklist_health`, reports each blocklist's download status, domain count and last update, so an agent can spot failing or stale lists.
+- **Send a test notification** on the Settings page sends to the saved URLs and says whether Apprise delivered it.
 
 ### Changed
 

@@ -156,3 +156,33 @@ def test_auto_reverted_links_to_what_it_changed():
         "ph2: Reverted 1\nhttps://plumb.lan/history?instance=ph2&by=auto\n"
         "ph3: Reverted 2\nhttps://plumb.lan/history?instance=ph3&by=auto"
     )
+
+
+def test_send_test_without_urls_says_so():
+    assert Notifier(NotificationsConfig(), None).send_test() == (
+        False,
+        "No notification URLs are saved.",
+    )
+
+
+def test_send_test_uses_the_injected_send():
+    sent = []
+    cfg = NotificationsConfig(urls=["json://user:secret-token@host"])
+    n = Notifier(cfg, "https://plumb.lan", send=lambda t, b: sent.append((t, b)))
+    assert n.send_test() == (True, "Sent.")
+    assert sent == [
+        (
+            "Plumb: test notification",
+            "Plumb can send you notifications.\nhttps://plumb.lan/settings",
+        )
+    ]
+
+
+def test_send_test_failure_names_the_error_not_the_url():
+    def boom(t, b):
+        raise RuntimeError("secret-token")
+
+    cfg = NotificationsConfig(urls=["json://user:secret-token@host"])
+    ok, message = Notifier(cfg, None, send=boom).send_test()
+    assert (ok, message) == (False, "Sending failed: RuntimeError")
+    assert "secret-token" not in message

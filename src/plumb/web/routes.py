@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import math
 import secrets
@@ -903,4 +904,12 @@ async def settings_save(request: Request, actor: str = Depends(current_actor)):
     }
     _save_settings(request, actor, new)
     _set_flash(request, "/settings", notice="Saved.")
+    return RedirectResponse("/settings", status_code=303)
+
+
+@router.post("/settings/test", dependencies=[Depends(verify_csrf)])
+async def settings_test(request: Request, actor: str = Depends(current_actor)):
+    """Send a test to the saved URLs. Not recorded in History."""
+    ok, message = await asyncio.to_thread(request.app.state.runner.notifier.send_test)
+    _set_flash(request, "/settings", test_ok=ok, test_message=message)
     return RedirectResponse("/settings", status_code=303)
