@@ -243,6 +243,14 @@ def test_card_says_when_app_sudo_is_off(tmp_path):
     assert "app_sudo is off" not in client.get("/").text
 
 
+def test_select_all_drift_counts_items_across_settings(tmp_path):
+    client, runner, fakes = build(tmp_path)
+    fakes["ph1"].put(dom("x.com"), bl("https://a.example/list.txt"))
+    check(runner)
+    page = client.get("/replicas/ph2").text
+    assert 'class="select-all-drift"' in page and "Select all 2 Drift</label>" in page
+
+
 def test_revert_via_form(tmp_path):
     client, runner, fakes = build(tmp_path)
     fakes["ph1"].put(dom("x.com"))
