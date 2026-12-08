@@ -68,6 +68,13 @@ def drift_summary(drift: list[Drift]) -> str:
     return f"{len(drift)} Drift ({', '.join(parts)})" if drift else "no Drift"
 
 
+def _path(event: Event, instance: str) -> str:
+    """Where a notification about one Instance links to."""
+    if event == "auto_reverted":  # what it changed, rather than the Drift that's left
+        return f"/history?instance={quote(instance)}&by=auto"
+    return f"/replicas/{instance}" if event in REPLICA_EVENTS else "/"
+
+
 class Notifier:
     def __init__(
         self,
@@ -110,11 +117,7 @@ class Notifier:
 
     def emit(self, event: Event, instance: str, body: str) -> None:
         title = f"Plumb: {instance} {EVENT_WORDS[event]}"
-        if event == "auto_reverted":  # what it changed, rather than the Drift that's left
-            path = f"/history?instance={quote(instance)}&by=auto"
-        else:
-            path = f"/replicas/{instance}" if event in REPLICA_EVENTS else "/"
-        self._deliver(event, title, body, path)
+        self._deliver(event, title, body, _path(event, instance))
 
     def emit_grouped(self, event: Event, items: list[tuple[str, str]]) -> None:
         """One notification for several Replicas; items are (replica, summary)."""
@@ -129,13 +132,17 @@ class Notifier:
             "drift_cleared": f"Plumb: {n} Replicas are in step",
             "auto_reverted": f"Plumb: Auto-revert on {n} Replicas",
         }[event]
-        body = "\n".join(f"{name}: {summary}" for name, summary in items)
-        self._deliver(event, title, body, "/history?by=auto" if event == "auto_reverted" else "/")
+        lines = []
+        for name, summary in items:  # each Replica with its own link, not one to the Dashboard
+            lines.append(f"{name}: {summary}")
+            if self.public_url:
+                lines.append(f"{self.public_url}{_path(event, name)}")
+        self._deliver(event, title, "\n".join(lines), None)
 
-    def _deliver(self, event: Event, title: str, body: str, path: str) -> None:
+    def _deliver(self, event: Event, title: str, body: str, path: str | None) -> None:
         if not self.cfg.urls or not getattr(self.cfg.events, event) or self._send is None:
             return
-        if self.public_url:
+        if self.public_url and path is not None:
             body = f"{body}\n{self.public_url}{path}"
         try:
             self._send(title, body)

@@ -64,6 +64,7 @@ These come from `docs/ROADMAP.md` and the product review of November 2026, not f
 | 33 | Select all Drift | none |
 | 34 | History filters | none |
 | 35 | Say that CNAME writes restart DNS | none |
+| 36 | A link per Replica in notifications | none |
 
 ## Rules for every task
 
