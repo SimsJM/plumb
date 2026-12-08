@@ -103,6 +103,22 @@
     </details>
     {% endif %}
   </section>
-  {% if not manage %}<p class="muted">These Instances are set in <code>config.yml</code>, so change them there.</p>{% endif %}
+  {% if not manage %}
+  <div class="stack">
+    <p class="muted">These Instances are set in <code>config.yml</code>, so change them there, or manage them here instead.</p>
+    <details class="manage">
+      <summary class="btn">Manage these in the UI</summary>
+      <form method="post" action="/instances/move" class="box review">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <p>Copy {{ cfg.instances|map(attribute="name")|join(", ") }} and their passwords into Plumb's database. Passwords are stored encrypted. Afterwards you can edit, add and remove Instances here, and turn Auto-revert on or off.</p>
+        <p>Then remove <code>primary:</code> and <code>replicas:</code> from <code>config.yml</code>. Until you do, Plumb ignores them.</p>
+        <div class="action-row">
+          <button type="submit" class="btn btn-primary">Copy {{ cfg.instances|length }} Instances</button>
+          <button type="button" class="btn cancel">Cancel</button>
+        </div>
+      </form>
+    </details>
+  </div>
+  {% endif %}
 </div>
 {% if oob_rail %}{% include "_rail_replicas.html" %}{% endif %}

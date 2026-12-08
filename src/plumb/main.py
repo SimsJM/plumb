@@ -41,6 +41,13 @@ def create_app(
     cfg = cfg or load_config()
     store = InstanceStore(cfg.database, cfg.secret_key.get_secret_value())
     from_yaml = cfg.primary is not None
+    yaml_ignored = from_yaml and store.has_any()
+    if yaml_ignored:
+        from_yaml = False
+        log.warning(
+            "config.yml lists Instances, but Plumb uses the ones managed in the UI. "
+            "Remove primary: and replicas: from config.yml."
+        )
     setup_prefill = attach_stored_instances(cfg, store)
     for warning in startup_warnings(cfg):
         log.warning(warning)
@@ -81,6 +88,7 @@ def create_app(
     app.state.history = runner.history
     app.state.instance_store = store
     app.state.instances_from_yaml = from_yaml  # config.yml is read-only: no UI edits
+    app.state.yaml_ignored = yaml_ignored  # config.yml still lists Instances the UI now manages
     app.state.setup_prefill = setup_prefill  # Instances whose passwords must be entered again
     app.add_middleware(
         SessionMiddleware,

@@ -91,13 +91,11 @@ class InstanceStore:
 
 def attach_stored_instances(cfg: AppConfig, store: InstanceStore) -> list[InstanceConfig] | None:
     """Fill cfg from the store. Returns Instances to pre-fill Setup with when passwords can't be
-    read, otherwise None. Instances in both config.yml and the store is an error."""
+    read, otherwise None. Stored Instances win over config.yml's, which the caller warns about:
+    the Dashboard's move copies config.yml's into the store, and config.yml is read-only."""
     if not store.has_any():
         return None
-    if cfg.primary is not None:
-        raise ConfigError(
-            "Instances are set in both config.yml and the database (from Setup); remove one"
-        )
+    cfg.primary, cfg.replicas = None, []
     try:
         primary, *replicas = store.load()
     except PasswordsUnreadable as err:

@@ -153,7 +153,7 @@ All settings live in `config.yml`, which is optional: without it, every setting 
 | `public_url` | none | Used for links in notifications. An `https://` URL also marks the session cookie as Secure. |
 | `auth` | `builtin` | `builtin` is Plumb's own login. `none` is only for use behind an authenticating reverse proxy, and logs a warning. |
 | `database` | `/data/plumb.db` | The SQLite file holding History, Instance state and the Instances entered in Setup. |
-| `primary`, `replicas[]` | from Setup | Each takes `name` and `url`, plus optional `password_env` (leave it out for a Pi-hole with no password), `ca_cert`, `verify_tls`, `allow_insecure_http` and, on Replicas only, `auto_revert` (default `false`). Leave both out to use Setup instead. |
+| `primary`, `replicas[]` | from Setup | Each takes `name` and `url`, plus optional `password_env` (leave it out for a Pi-hole with no password), `ca_cert`, `verify_tls`, `allow_insecure_http` and, on Replicas only, `auto_revert` (default `false`). Leave both out to use Setup instead. To manage `config.yml` Instances in the UI, choose **Manage these in the UI** on the Dashboard: it copies them, passwords included, into the database. Then remove `primary` and `replicas` from `config.yml` (Plumb ignores them once the database has Instances) and delete the password variables from `.env`. |
 | `notifications.urls` | `[]` | Apprise URLs. |
 | `notifications.events.*` | all `true` | Switches for `drift_found`, `drift_cleared`, `instance_unreachable`, `instance_recovered`, `gravity_failed` and `auto_reverted`. |
 | `mcp.allow_writes` | `false` | Lets agents Revert, Promote and Undo through `/mcp`. |

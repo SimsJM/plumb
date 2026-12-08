@@ -212,6 +212,7 @@ def _dashboard_ctx(request: Request) -> dict:
     }
     return {
         "manage": not request.app.state.instances_from_yaml,
+        "yaml_ignored": request.app.state.yaml_ignored,
         "latest": latest,
         "statuses": statuses,
         "drift": drift,
@@ -693,6 +694,19 @@ async def instance_save(request: Request, actor: str = Depends(current_actor)):
         await _change_instances(request, lambda cur: [*cur, inst])
         _set_flash(request, "/", notice=f"Added {inst.name}.", review=[inst.name])
     return Response(headers={"HX-Redirect": "/"})
+
+
+@router.post("/instances/move", dependencies=[Depends(verify_csrf)])
+async def move_instances(request: Request, actor: str = Depends(current_actor)):
+    """Copy config.yml's Instances, passwords included, into the database, so the UI manages
+    them. config.yml is read-only, so the person removes them there; until then they're ignored."""
+    if not request.app.state.instances_from_yaml:
+        raise HTTPException(409, "These Instances are already managed here.")
+    await _change_instances(request, lambda cur: cur)
+    request.app.state.instances_from_yaml = False
+    request.app.state.yaml_ignored = True
+    _set_flash(request, "/", notice="Your Instances are now managed here.")
+    return RedirectResponse("/", status_code=303)
 
 
 @router.post(

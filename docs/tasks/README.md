@@ -57,6 +57,7 @@ These come from `docs/ROADMAP.md` and the product review of November 2026, not f
 | 25 | Fixes from the code audit | none |
 | 26 | Fixes from the second audit pass | none |
 | 28 | Harden the homelab deploy | 26 |
+| 29 | Move config.yml Instances to the UI | none |
 
 ## Rules for every task
 
