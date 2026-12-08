@@ -154,3 +154,56 @@ def test_test_notification_sends_to_saved_urls(tmp_path):
 def test_test_notification_is_hidden_while_config_yml_sets_settings(tmp_path):
     client, _, _ = build(tmp_path, check_interval_seconds=600)
     assert "Send a test notification" not in client.get("/settings").text
+
+
+def old_rows(runner, days_ago: int, n: int = 1):
+    from datetime import UTC, datetime, timedelta
+
+    from plumb.history import SettingChange
+
+    at = datetime.now(UTC) - timedelta(days=days_ago)
+    for _ in range(n):
+        runner.history.record_change(SettingChange(None, at, "admin", "ph2", "auto_revert_on"))
+
+
+def test_prune_deletes_older_rows_once_a_day(tmp_path):
+    from datetime import UTC, datetime, timedelta
+
+    _, cfg, runner = build(tmp_path)
+    old_rows(runner, 40, 2)
+    old_rows(runner, 5)
+    assert runner.prune_history() == 0  # forever by default
+    cfg.history_retention_days = 30
+    now = datetime.now(UTC)
+    assert runner.history.older_than(now - timedelta(days=30)) == 2
+    assert runner.prune_history(now) == 2
+    old_rows(runner, 40)
+    assert runner.prune_history(now + timedelta(hours=1)) == 0  # not again the same day
+    assert runner.prune_history(now + timedelta(days=1)) == 1
+
+
+def test_retention_asks_before_deleting_then_records(tmp_path):
+    client, cfg, runner = build(tmp_path)
+    old_rows(runner, 40, 3)
+    data = {"csrf_token": token(client), "history_retention_days": "30"}
+    page = client.post("/settings/retention", data=data).text
+    assert "deletes 3 older rows now" in page and cfg.history_retention_days is None
+    page = client.post("/settings/retention", data={**data, "confirm": "1"}).text
+    assert "Deleted 3 older History rows." in page and cfg.history_retention_days == 30
+    history = client.get("/history").text
+    assert "forever → 30 days" in history and "kept for 30 days" in history
+    client.post("/settings", data=form(client))  # the main form keeps retention as it is
+    assert cfg.history_retention_days == 30
+    client.post("/settings/retention", data={"csrf_token": token(client)})  # blank: forever
+    assert cfg.history_retention_days is None
+
+
+def test_retention_rejects_zero_and_config_yml(tmp_path):
+    client, _, _ = build(tmp_path)
+    r = client.post(
+        "/settings/retention", data={"csrf_token": token(client), "history_retention_days": "0"}
+    )
+    assert r.status_code == 400
+    yaml_client, _, _ = build(tmp_path / "y", check_interval_seconds=600)
+    r = yaml_client.post("/settings/retention", data={"csrf_token": token(yaml_client)})
+    assert r.status_code == 409

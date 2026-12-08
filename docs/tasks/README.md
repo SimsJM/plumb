@@ -72,6 +72,7 @@ These come from `docs/ROADMAP.md` and the product review of November 2026, not f
 | 39 | Setting changes in MCP list_history | 38 |
 | 41 | Send a test notification | 38 |
 | 40 | Record Instance changes in History | 38 |
+| 42 | History retention | 38 |
 
 ## Rules for every task
 

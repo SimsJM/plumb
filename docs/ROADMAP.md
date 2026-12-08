@@ -22,7 +22,7 @@
 - Done: tidy the repo for open-source release (task 23): contributing guide, security policy, changelog and issue templates.
 - Revert on every Replica: one action that Reverts the selected Items on all Replicas at once, for when Auto-revert is off.
 - Empty-Primary guard: if the Primary suddenly has far fewer Items than the last Check (for example after a reset), stop Revert, Auto-revert and agent writes from deleting them on the Replicas, and say why. Needed before Auto-revert ships.
-- History retention period (default: keep everything)
+- Done (task 42): History retention period (default: keep everything), on the Settings page.
 - Setup in the UI on first install: enter the Primary and Replicas and test each connection
 - Managing Instances in the UI after Setup
 

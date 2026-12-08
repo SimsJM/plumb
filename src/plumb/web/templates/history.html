@@ -3,6 +3,7 @@
 {% from "_undo.html" import undo_form, undo_notice with context %}
 {% block content %}
 <header class="page-head"><h1 class="page-title">History</h1></header>
+{% if cfg.history_retention_days %}<p class="muted">History is kept for {{ cfg.history_retention_days }} days. Change it on <a href="/settings#retention">Settings</a>.</p>{% endif %}
 
 {% if undo_result %}{{ undo_notice(undo_result, undo_instance) }}{% endif %}
 

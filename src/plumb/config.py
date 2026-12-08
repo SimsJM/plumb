@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
 
 DEFAULT_CONFIG_PATH = Path("/config/config.yml")
 
@@ -82,6 +82,7 @@ class AppConfig(BaseModel):
     notifications: NotificationsConfig = NotificationsConfig()
     mcp: McpConfig = McpConfig()
     check_for_updates: bool = True  # asks GitHub once a day whether a newer release is out
+    history_retention_days: int | None = Field(None, ge=1)  # task 42: None keeps History forever
     secret_key: SecretStr
     admin_password: SecretStr | None = None
     mcp_token: SecretStr | None = None  # /mcp is off unless this or mcp_read_token is set

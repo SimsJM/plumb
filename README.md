@@ -144,7 +144,7 @@ The runner needs an SSH `Host plumb-ct` entry pointing at the container. The ins
 
 ## Configuration
 
-All settings live in `config.yml`, which is optional: without it, every setting takes its default and the Instances come from Setup. Secrets live only in environment variables, or encrypted in the database for Instances entered in Setup. The **Settings** page can change `check_interval_seconds`, `public_url`, `check_for_updates` and `notifications` instead. If `config.yml` sets any of them, choose **Manage these here** first: it copies them into the database (notification URLs encrypted), and from then on the saved values win, so remove those keys from `config.yml`. Plumb checks the config on startup and exits with a message that names the bad field.
+All settings live in `config.yml`, which is optional: without it, every setting takes its default and the Instances come from Setup. Secrets live only in environment variables, or encrypted in the database for Instances entered in Setup. The **Settings** page can change `check_interval_seconds`, `public_url`, `check_for_updates`, `notifications` and `history_retention_days` instead. If `config.yml` sets any of them, choose **Manage these here** first: it copies them into the database (notification URLs encrypted), and from then on the saved values win, so remove those keys from `config.yml`. Plumb checks the config on startup and exits with a message that names the bad field.
 
 | Key | Default | What it does |
 |---|---|---|
@@ -157,6 +157,7 @@ All settings live in `config.yml`, which is optional: without it, every setting 
 | `notifications.urls` | `[]` | Apprise URLs. |
 | `notifications.events.*` | all `true` | Switches for `drift_found`, `drift_cleared`, `instance_unreachable`, `login_failed`, `instance_recovered`, `gravity_failed` and `auto_reverted`. |
 | `mcp.allow_writes` | `false` | Lets agents Revert, Promote and Undo through `/mcp`. |
+| `history_retention_days` | none | Delete History older than this many days, once a day. Leave it out to keep everything. Also on the Settings page, which asks before deleting anything. |
 | `check_for_updates` | `true` | Once a day, asks GitHub for the latest Plumb release and shows a notice in the menu when it's newer than yours. Nothing about your install is sent. |
 
 | Environment variable | |
@@ -290,7 +291,7 @@ Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Roadmap
 
-Next up (v0.2): a History retention period, and managing Instances in the UI. See [ROADMAP.md](docs/ROADMAP.md) for the details.
+See [ROADMAP.md](docs/ROADMAP.md) for what's next.
 
 ## Licence
 

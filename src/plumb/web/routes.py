@@ -7,7 +7,7 @@ import hashlib
 import math
 import secrets
 from collections import Counter
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -859,7 +859,7 @@ async def remove_instance(request: Request, name: str, actor: str = Depends(curr
 # -- Settings (task 38) -------------------------------------------------------------------
 
 
-def _settings_page(request: Request, error: str | None = None, status_code: int = 200):
+def _settings_page(request: Request, error: str | None = None, status_code: int = 200, **extra):
     cfg = request.app.state.cfg
     return render(
         request,
@@ -872,6 +872,7 @@ def _settings_page(request: Request, error: str | None = None, status_code: int 
         events=list(cfg.notifications.events.model_dump().items()),
         url_count=len(cfg.notifications.urls),
         min_interval=settings.MIN_INTERVAL,
+        **extra,
         **_pop_flash(request),
     )
 
@@ -947,4 +948,34 @@ async def settings_test(request: Request, actor: str = Depends(current_actor)):
     """Send a test to the saved URLs. Not recorded in History."""
     ok, message = await asyncio.to_thread(request.app.state.runner.notifier.send_test)
     _set_flash(request, "/settings", test_ok=ok, test_message=message)
+    return RedirectResponse("/settings", status_code=303)
+
+
+@router.post(
+    "/settings/retention", response_class=HTMLResponse, dependencies=[Depends(verify_csrf)]
+)
+async def settings_retention(request: Request, actor: str = Depends(current_actor)):
+    """Set how long History is kept. Deleting rows needs a second, explicit confirmation."""
+    state = request.app.state
+    if state.settings_from_yaml:
+        raise HTTPException(409, "These settings are set in config.yml. Manage them here first.")
+    form = await request.form()
+    raw = str(form.get("history_retention_days", "")).strip()
+    try:
+        days = int(raw) if raw else None
+    except ValueError:
+        days = 0
+    if days is not None and days < 1:
+        return _settings_page(request, "Keep History for a whole number of days, at least 1.", 400)
+    now = datetime.now(UTC)
+    doomed = state.history.older_than(now - timedelta(days=days)) if days else 0
+    if doomed and form.get("confirm") != "1":
+        return _settings_page(request, retention_confirm={"days": days, "rows": doomed})
+    new = settings.current(state.cfg)
+    new["history_retention_days"] = days
+    _save_settings(request, actor, new)
+    deleted = state.history.prune(now - timedelta(days=days)) if days else 0
+    state.runner.pruned_at = now if days else None
+    notice = f"Saved. Deleted {deleted} older History rows." if deleted else "Saved."
+    _set_flash(request, "/settings", notice=notice)
     return RedirectResponse("/settings", status_code=303)

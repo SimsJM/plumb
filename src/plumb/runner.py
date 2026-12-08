@@ -7,7 +7,7 @@ import contextlib
 import logging
 import re
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from .apply import (
     ItemResult,
@@ -68,6 +68,7 @@ class Runner:
         self.rebuilding: set[str] = set()
         self.item_counts: dict[str, dict[Setting, int]] = {}  # Replica -> its Items per setting
         self.config_writes: dict[str, bool | None] = {}  # Instance -> app_sudo answer, per Check
+        self.pruned_at: datetime | None = None  # last History prune, so it runs once a day
         self._lock = asyncio.Lock()
         self._tasks: set[asyncio.Task] = set()
         # Auto-revert's state, kept in the store so a restart forgets no loop or held Undo
@@ -532,11 +533,24 @@ class Runner:
 
     # -- schedule ----------------------------------------------------------------------
 
+    def prune_history(self, now: datetime | None = None) -> int:
+        """Delete History older than history_retention_days, at most once a day."""
+        days = self.cfg.history_retention_days
+        now = now or datetime.now(UTC)
+        if not days or (self.pruned_at and now - self.pruned_at < timedelta(days=1)):
+            return 0
+        self.pruned_at = now
+        n = self.history.prune(now - timedelta(days=days))
+        if n:
+            log.info("Deleted %d History rows older than %d days", n, days)
+        return n
+
     async def run_forever(self) -> None:
         while True:
             try:
                 if self.cfg.primary is not None:  # nothing to Check until Setup is finished
                     await self.check()
+                self.prune_history()
             except Exception:
                 log.exception("Check failed unexpectedly")
             await asyncio.sleep(self.cfg.check_interval_seconds)
