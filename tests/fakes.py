@@ -6,7 +6,7 @@ import copy
 
 from plumb.config import AppConfig, InstanceConfig
 from plumb.items import Item, Setting, Snapshot, empty_snapshot
-from plumb.pihole import InstanceUnreachable, PiholeError
+from plumb.pihole import InstanceUnreachable, LoginFailed, PiholeError
 
 DEFAULT_GROUP = Item(Setting.GROUPS, ("Default",), {"enabled": True, "comment": ""})
 
@@ -18,6 +18,7 @@ class FakePihole:
         self.put(DEFAULT_GROUP, *items)
         self.calls: list[tuple] = []
         self.unreachable = False
+        self.login_fails = False  # answers, but rejects the app password
         self.fail_on: set = set()  # Item keys whose writes raise PiholeError
         self.fail_error = "HTTP 400 rejected"
         self.uptime = 10**6  # FTL uptime in seconds
@@ -39,6 +40,8 @@ class FakePihole:
     def _check(self):
         if self.unreachable:
             raise InstanceUnreachable(f"{self.name}: ConnectError")
+        if self.login_fails:
+            raise LoginFailed(f"{self.name}: authentication failed")
 
     async def __aenter__(self):
         self._check()

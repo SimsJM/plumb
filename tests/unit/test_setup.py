@@ -108,14 +108,14 @@ async def test_try_connection_outcomes(tmp_path):
 
 
 async def test_try_connection_explains_auth_failure():
-    from plumb.pihole import PiholeError
+    from plumb.pihole import LoginFailed
 
     class Rejects:
         def __init__(self, cfg):
             pass
 
         async def __aenter__(self):
-            raise PiholeError("ph1: authentication failed")
+            raise LoginFailed("ph1: authentication failed")
 
         async def __aexit__(self, *exc):
             pass

@@ -77,6 +77,22 @@ async def test_unreachable_then_recovered(env):
     assert sent == ["Plumb: ph2 is unreachable", "Plumb: ph2 is reachable again"]
 
 
+async def test_rejected_password_is_login_failed_not_unreachable(env):
+    runner, fakes, sent = env
+    await runner.check()
+    fakes["ph1"].login_fails = True
+    result = await runner.check()
+    assert result.statuses == {"ph1": "login_failed", "ph2": "stale", "ph3": "stale"}
+    fakes["ph1"].login_fails = False
+    fakes["ph2"].login_fails = True
+    assert (await runner.check()).statuses["ph2"] == "login_failed"
+    assert sent == [
+        "Plumb: ph1 rejected Plumb's password",
+        "Plumb: ph1 is reachable again",
+        "Plumb: ph2 rejected Plumb's password",
+    ]
+
+
 async def test_primary_unreachable_makes_replicas_stale(env):
     runner, fakes, _ = env
     fakes["ph1"].put(bl("a"))

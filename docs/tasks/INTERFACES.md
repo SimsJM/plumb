@@ -22,6 +22,7 @@ class NotificationEvents(BaseModel):
     drift_found: bool = True
     drift_cleared: bool = True
     instance_unreachable: bool = True
+    login_failed: bool = True  # task 31
     instance_recovered: bool = True
     gravity_failed: bool = True
     auto_reverted: bool = True
@@ -85,6 +86,9 @@ class InstanceUnreachable(Exception): ...  # connection error, timeout, 5xx
 class PiholeError(Exception): ...  # 4xx or unexpected response
 
 
+class LoginFailed(PiholeError): ...  # task 31: answered, but rejected the app password
+
+
 class PiholeClient:
     def __init__(self, cfg: InstanceConfig, transport: httpx.AsyncBaseTransport | None = None): ...
     async def __aenter__(self) -> "PiholeClient": ...  # logs in
@@ -124,7 +128,8 @@ class Drift:
 
     def same_as(self, other: "Drift | None") -> bool: ...  # same kind and states, ignores conflict
 
-Status = Literal["ok", "drift", "unreachable", "stale", "rebuilding"]
+Status = Literal["ok", "drift", "unreachable", "login_failed", "stale", "rebuilding"]
+DOWN = ("unreachable", "login_failed")  # no snapshot this Check
 
 @dataclass
 class CheckResult:
@@ -245,7 +250,7 @@ async def undo_entry(entry_id: int, cfg: AppConfig, history: HistoryStore,
 ## notify.py
 
 ```python
-Event = Literal["drift_found", "drift_cleared", "instance_unreachable",
+Event = Literal["drift_found", "drift_cleared", "instance_unreachable", "login_failed",
                 "instance_recovered", "gravity_failed", "auto_reverted"]
 
 def transitions(prev: InstanceState | None, new: InstanceState) -> list[Event]

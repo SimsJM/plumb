@@ -155,7 +155,7 @@ All settings live in `config.yml`, which is optional: without it, every setting 
 | `database` | `/data/plumb.db` | The SQLite file holding History, Instance state and the Instances entered in Setup. |
 | `primary`, `replicas[]` | from Setup | Each takes `name` and `url`, plus optional `password_env` (leave it out for a Pi-hole with no password), `ca_cert`, `verify_tls`, `allow_insecure_http` and, on Replicas only, `auto_revert` (default `false`). Leave both out to use Setup instead. To manage `config.yml` Instances in the UI, choose **Manage these in the UI** on the Dashboard: it copies them, passwords included, into the database. Then remove `primary` and `replicas` from `config.yml` (Plumb ignores them once the database has Instances) and delete the password variables from `.env`. |
 | `notifications.urls` | `[]` | Apprise URLs. |
-| `notifications.events.*` | all `true` | Switches for `drift_found`, `drift_cleared`, `instance_unreachable`, `instance_recovered`, `gravity_failed` and `auto_reverted`. |
+| `notifications.events.*` | all `true` | Switches for `drift_found`, `drift_cleared`, `instance_unreachable`, `login_failed`, `instance_recovered`, `gravity_failed` and `auto_reverted`. |
 | `mcp.allow_writes` | `false` | Lets agents Revert, Promote and Undo through `/mcp`. |
 | `check_for_updates` | `true` | Once a day, asks GitHub for the latest Plumb release and shows a notice in the menu when it's newer than yours. Nothing about your install is sent. |
 
@@ -252,7 +252,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md): use a private [securi
 
 | What you see | What it means and what to do |
 |---|---|
-| `Check skipped: Primary <name>: authentication failed` | The Primary rejected its app password. Make sure you clicked **Enable new app password** after creating it, that the right password is under the right `password_env`, and then run `docker compose up -d --force-recreate`. |
+| `Check skipped: Primary <name>: authentication failed`, or **Login failed** on the Dashboard | That Pi-hole rejected its app password, and a `login_failed` notification was sent. If the Instances are managed in the UI, Edit it on the Dashboard and enter the password again. Otherwise: Make sure you clicked **Enable new app password** after creating it, that the right password is under the right `password_env`, and then run `docker compose up -d --force-recreate`. |
 | `Replica unreachable: <name>: ReadTimeout` | The Replica answered too slowly (Plumb waits 10 seconds). Check the load on the machine it runs on, because a busy host slows every container on it. |
 | A Revert says `<name> unreachable (ReadTimeout)` | The write timed out, and when Plumb read the Item back it hadn't changed. Run the Check again. If the change landed after all, the Drift will be gone. |
 | The Drift view warns "The Primary has almost no <setting>" | Most of that Replica's Items aren't on the Primary, which usually means the Primary was reset or reinstalled. Promote the Items, or restore the Primary, rather than Reverting. If you really mean to delete them, tick the confirmation in the review box. |

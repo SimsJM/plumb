@@ -13,7 +13,7 @@
   {% if review %}<ul>
     {% for name in review if name in cfg.replicas|map(attribute="name") %}
     {% set n = drift.get(name, [])|length %}
-    <li>{% if statuses.get(name) == "unreachable" %}{{ name }} didn't answer.{% elif n %}{{ name }} has {{ n }} Drift. <a href="/replicas/{{ name }}">Review {{ name }}</a>{% else %}{{ name }} is In step.{% endif %}</li>
+    <li>{% if statuses.get(name) == "login_failed" %}{{ name }} rejected the app password.{% elif statuses.get(name) == "unreachable" %}{{ name }} didn't answer.{% elif n %}{{ name }} has {{ n }} Drift. <a href="/replicas/{{ name }}">Review {{ name }}</a>{% else %}{{ name }} is In step.{% endif %}</li>
     {% endfor %}
   </ul>{% endif %}
 </div>

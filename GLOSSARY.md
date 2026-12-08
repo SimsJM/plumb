@@ -54,6 +54,10 @@ _Avoid_: in sync, synced, healthy
 Drift on the same Item that differs between two or more Replicas.
 _Avoid_: collision, split
 
+**Login failed**:
+The state of an Instance that answered but rejected Plumb's app password, so it wasn't Checked. Unlike Unreachable, the fix is the password, not the network.
+_Avoid_: auth error, unauthorized, unreachable
+
 ### Resolving differences
 
 **Revert**:

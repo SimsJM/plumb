@@ -117,8 +117,8 @@ def build_mcp(cfg: AppConfig, runner: Runner) -> MCPServer:
 
     @mcp.tool(annotations=read_only)
     def get_status() -> dict[str, Any]:
-        """Each Instance's status (ok, drift, unreachable, stale, rebuilding) and Drift counts,
-        from the last Check. Doesn't contact the Pi-holes."""
+        """Each Instance's status (ok, drift, unreachable, login_failed, stale, rebuilding) and
+        Drift counts, from the last Check. Doesn't contact the Pi-holes."""
         ready()
         return status()
 

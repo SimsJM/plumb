@@ -18,7 +18,7 @@ from pydantic import ValidationError
 from ..apply import MASS_DELETE_MIN, MassDelete, mass_delete
 from ..auth import check_password, csrf_token, current_actor, verify_csrf
 from ..config import InstanceConfig, clean_url
-from ..diff import DRIFT_KIND_LABELS, Drift, DriftKind, drift_id, parse_drift_id
+from ..diff import DOWN, DRIFT_KIND_LABELS, Drift, DriftKind, drift_id, parse_drift_id
 from ..history import HistoryEntry, SettingChange
 from ..items import SETTING_LABELS, Item, Setting, identity
 from ..setup import ConnectionResult, try_all, try_connection
@@ -37,11 +37,18 @@ STATUS_WORDS = {
     "ok": "In step",
     "drift": "Drift",
     "unreachable": "Unreachable",
+    "login_failed": "Login failed",
     "stale": "Stale",
     "rebuilding": "Rebuilding",
     None: "Not checked",
 }
-STATUS_CLASS = {"ok": "in-step", "drift": "drift", "unreachable": "unreachable"}
+# Login failed shares Unreachable's colour: both mean "no answer this Check", and the word differs
+STATUS_CLASS = {
+    "ok": "in-step",
+    "drift": "drift",
+    "unreachable": "unreachable",
+    "login_failed": "unreachable",
+}
 STATUS_HELP = {
     "stale": "Results are from the last good Check, because the Primary didn't answer.",
     "rebuilding": "Rebuilding its blocklists after a change.",
@@ -153,6 +160,7 @@ def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLRe
             "STATUS_WORDS": STATUS_WORDS,
             "STATUS_CLASS": STATUS_CLASS,
             "STATUS_HELP": STATUS_HELP,
+            "DOWN": DOWN,
             "SETTING_LABELS": SETTING_LABELS,
             "KIND_LABELS": DRIFT_KIND_LABELS,
             "identity": identity,
@@ -204,12 +212,12 @@ def _dashboard_ctx(request: Request) -> dict:
     drift = latest.drift if latest else {}
     conflicts = {(d.setting, d.key) for ds in drift.values() for d in ds if d.conflict}
     names = [r.name for r in cfg.replicas]
-    unreachable = [n for n in names if statuses.get(n) == "unreachable"]
+    unreachable = [n for n in names if statuses.get(n) in DOWN]
     history = request.app.state.history
     answered = {
         n: s.last_check_at
         for n in [cfg.primary.name, *names]
-        if statuses.get(n) == "unreachable" and (s := history.get_state(n))
+        if statuses.get(n) in DOWN and (s := history.get_state(n))
     }
     return {
         "manage": not request.app.state.instances_from_yaml,
