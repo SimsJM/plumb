@@ -19,6 +19,10 @@ All notable changes to Plumb are listed here. The format follows [Keep a Changel
 - A notification about several Replicas links to each one (its Drift, or what Auto-revert changed there) instead of to the Dashboard.
 - A Pi-hole that rejects Plumb's app password now shows **Login failed**, not Unreachable, and the message says to check the password instead of the network. It sends a new `login_failed` notification (on by default) instead of `instance_unreachable`.
 
+### Fixed
+
+- If Plumb restarts between a Revert, Promote or Undo and its results page, the page now says the results were lost and links to History, instead of showing nothing.
+
 ## [0.1.0] - 2026-11-29
 
 First release.
