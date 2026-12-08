@@ -1,4 +1,5 @@
 {% from "_badge.html" import status_badge, role_badge with context %}
+{% from "_auto_revert.html" import auto_revert_switch with context %}
 {% macro tile(kind, number, caption, count, href=None) -%}
 {% set cls = "tile tile-" ~ kind ~ (" tile-zero" if not count else "") %}
 {% if href and count %}<a class="{{ cls }}" href="{{ href }}">{% else %}<div class="{{ cls }}">{% endif %}
@@ -44,7 +45,7 @@
       {% endif %}
       {% if status in STATUS_HELP %}<p class="muted">{{ STATUS_HELP[status] }}</p>{% endif %}
       <p class="muted"><code class="identity">{{ inst.url }}</code></p>
-      {% if inst.auto_revert and not is_primary %}<p class="muted">Auto-revert on</p>{% endif %}
+      {% if not is_primary %}{{ auto_revert_switch(inst.name, inst.auto_revert, drift.get(inst.name, []), card=True) }}{% endif %}
       {% if status == "unreachable" %}
       <p class="muted">Last answered: {{ answered[inst.name].strftime("%Y-%m-%d %H:%M UTC") if answered.get(inst.name) else "never" }}</p>
       {% else %}

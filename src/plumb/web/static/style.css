@@ -284,3 +284,6 @@ select, input[type="password"] { font: inherit; color: var(--ink); background: v
 .setup-ok { color: var(--ink); font-weight: 600; }
 input[type="text"], input[type="url"] { font: inherit; color: var(--ink); background: var(--surface-raised);
   border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 6px var(--space-2); }
+
+/* Auto-revert on or off for one Replica: its state, then the button that changes it. */
+.auto-revert { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }

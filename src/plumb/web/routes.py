@@ -6,6 +6,7 @@ import hashlib
 import math
 import secrets
 from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -18,7 +19,7 @@ from ..apply import MASS_DELETE_MIN, MassDelete, mass_delete
 from ..auth import check_password, csrf_token, current_actor, verify_csrf
 from ..config import InstanceConfig, clean_url
 from ..diff import DRIFT_KIND_LABELS, Drift, DriftKind, drift_id, parse_drift_id
-from ..history import HistoryEntry
+from ..history import HistoryEntry, SettingChange
 from ..items import SETTING_LABELS, Item, Setting, identity
 from ..setup import ConnectionResult, try_all, try_connection
 
@@ -260,6 +261,7 @@ def _drift_ctx(request: Request, name: str) -> dict:
         "mass_delete": mass_delete(counts, entries),  # met with every Extra Item selected
         "item_counts": {s.value: n for s, n in counts.items()},
         "mass_delete_min": MASS_DELETE_MIN,
+        "manage": not request.app.state.instances_from_yaml,
         "replica": name,
         "latest": latest,
         "status": latest.statuses.get(name) if latest else None,
@@ -407,14 +409,16 @@ async def history_page(
     store = request.app.state.history
     setting_value = Setting(setting) if setting in {s.value for s in Setting} else None
     filters = {"instance": instance or None, "action": action or None, "setting": setting_value}
-    total = store.count(**filters)
+    total = store.timeline(**filters, limit=0)[1]
     pages = max(1, math.ceil(total / PAGE_SIZE))
     page = min(max(1, page), pages)
-    entries = store.list(**filters, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE)
+    rows, _ = store.timeline(**filters, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE)
+    entries = [e for e in rows if isinstance(e, HistoryEntry)]
     return render(
         request,
         "history.html",
         entries=entries,
+        rows=rows,
         page=page,
         pages=pages,
         total=total,
@@ -707,6 +711,29 @@ async def move_instances(request: Request, actor: str = Depends(current_actor)):
     request.app.state.yaml_ignored = True
     _set_flash(request, "/", notice="Your Instances are now managed here.")
     return RedirectResponse("/", status_code=303)
+
+
+@router.post("/auto-revert/{name}", dependencies=[Depends(verify_csrf)])
+async def set_auto_revert(request: Request, name: str, actor: str = Depends(current_actor)):
+    """Turn Auto-revert on or off for one Replica, record it in History, then Check, so turning
+    it on acts at once on the Drift the review showed."""
+    _manageable(request)
+    _replica_or_404(request, name)
+    on = (await request.form()).get("auto_revert") == "on"
+    if request.app.state.cfg.instance(name).auto_revert != on:
+        await _change_instances(
+            request,
+            lambda cur: [
+                i.model_copy(update={"auto_revert": on}) if i.name == name else i for i in cur
+            ],
+        )
+        request.app.state.history.record_change(
+            SettingChange(
+                None, datetime.now(UTC), actor, name, "auto_revert_on" if on else "auto_revert_off"
+            )
+        )
+    back = urlparse(request.headers.get("referer") or "").path
+    return RedirectResponse(back if back in ("/", f"/replicas/{name}") else "/", status_code=303)
 
 
 @router.post(

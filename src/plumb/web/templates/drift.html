@@ -2,13 +2,14 @@
 {% from "_badge.html" import status_badge with context %}
 {% from "_check.html" import check_form with context %}
 {% from "_undo.html" import undo_form, undo_notice with context %}
+{% from "_auto_revert.html" import auto_revert_switch with context %}
 {% block title %}{{ replica }}{% endblock %}
 {% block content %}
 <header class="page-head">
   <h1 class="page-title">{{ replica }} {{ status_badge(status) }}</h1>
   {{ check_form() }}
 </header>
-{% if cfg.instance(replica).auto_revert %}<p class="muted">Auto-revert on: Drift is Reverted after each Check. Conflicts, and Drift that keeps coming back, wait for you.</p>{% endif %}
+{{ auto_revert_switch(replica, cfg.instance(replica).auto_revert, latest.drift.get(replica, []) if latest else []) }}
 {% if latest %}<p class="muted">Last Check: {{ latest.at.strftime("%Y-%m-%d %H:%M UTC") }}</p>{% endif %}
 
 {% if error %}<p class="notice notice-error" role="alert">{{ error }}</p>{% endif %}

@@ -17,6 +17,7 @@
     <select name="action">
       <option value="">All</option>
       {% for a in ["revert", "promote", "undo"] %}<option value="{{ a }}" {% if f_action == a %}selected{% endif %}>{{ a|capitalize }}</option>{% endfor %}
+      <option value="settings" {% if f_action == "settings" %}selected{% endif %}>Setting change</option>
     </select>
   </label>
   <label>Shared setting
@@ -28,9 +29,9 @@
   <button type="submit" class="btn">Filter</button>
 </form>
 
-{% if not entries and filtered %}
+{% if not rows and filtered %}
 <p class="notice">No History matches these filters. <a href="/history">Clear filters</a></p>
-{% elif not entries %}
+{% elif not rows %}
 <p class="notice">No changes recorded yet.</p>
 {% else %}
 <div class="box table-wrap">
@@ -41,7 +42,20 @@
     <th scope="col">Before → after</th><th scope="col">Result</th><th scope="col"></th>
   </tr></thead>
   <tbody>
-    {% for e in entries %}
+    {% for e in rows %}
+    {% if e.change is defined %}
+    {% set on = e.change == "auto_revert_on" %}
+    <tr>
+      <td>{{ e.at.strftime("%Y-%m-%d %H:%M:%S") }}</td>
+      <td>{{ e.actor }}</td>
+      <td>Setting change</td>
+      <td>{{ e.instance }}</td>
+      <td colspan="2">Auto-revert</td>
+      <td>{{ "off → on" if on else "on → off" }}</td>
+      <td><span class="badge badge-in-step">Done</span></td>
+      <td></td>
+    </tr>
+    {% else %}
     <tr id="entry-{{ e.id }}">
       <td>{{ e.at.strftime("%Y-%m-%d %H:%M:%S") }}</td>
       <td>{{ e.actor }}</td>
@@ -62,6 +76,7 @@
         {% endif %}
       </td>
     </tr>
+    {% endif %}
     {% endfor %}
   </tbody>
 </table>
