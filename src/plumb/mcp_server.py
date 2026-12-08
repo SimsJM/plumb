@@ -20,6 +20,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from .apply import ItemResult, MassDelete
 from .config import AppConfig
 from .diff import DRIFT_KIND_LABELS, Drift, drift_id, parse_drift_id
+from .history import HistoryEntry, SettingChange
 from .items import SETTING_LABELS, Item, identity
 from .pihole import InstanceUnreachable, PiholeError
 from .runner import Runner
@@ -73,6 +74,37 @@ def _result(r: ItemResult) -> dict[str, Any]:
         "item": identity(r.setting, r.key) if r.key else None,
         "ok": r.ok,
         "message": r.message,
+    }
+
+
+def _write(e: HistoryEntry) -> dict[str, Any]:
+    return {
+        "kind": "write",
+        "id": e.id,
+        "at": e.at.isoformat(),
+        "actor": e.actor,
+        "action": e.action,
+        "instance": e.instance,
+        "shared_setting": SETTING_LABELS[e.setting],
+        "item": identity(e.setting, e.item_key),
+        "before": _item(e.before),
+        "after": _item(e.after),
+        "ok": e.ok,
+        "error": e.error,
+        "undo_of": e.undo_of,
+    }
+
+
+def _change(c: SettingChange) -> dict[str, Any]:
+    return {
+        "kind": "setting_change",
+        "id": c.id,
+        "at": c.at.isoformat(),
+        "actor": c.actor,
+        "instance": c.instance or None,
+        "change": c.change,
+        "before": c.before,
+        "after": c.after,
     }
 
 
@@ -152,31 +184,17 @@ def build_mcp(cfg: AppConfig, runner: Runner, writes: bool = True) -> MCPServer:
     def list_history(
         instance: str | None = None, action: str | None = None, limit: int = 20
     ) -> dict[str, Any]:
-        """Recent Revert, Promote and Undo changes, newest first. Filter by Instance name or
-        action (revert, promote, undo). Each entry's id can be passed to undo."""
-        if action not in (None, "revert", "promote", "undo"):
-            raise ToolError("action must be revert, promote or undo")
-        entries = runner.history.list(
+        """Recent History, newest first. Entries are writes or setting changes (field kind).
+        Writes are Revert, Promote and Undo; setting changes are Auto-revert on or off and
+        Settings edits. Action may be revert, promote, undo or settings. Filter by Instance
+        name. Each write's id can be passed to undo."""
+        if action not in (None, "revert", "promote", "undo", "settings"):
+            raise ToolError("action must be revert, promote, undo or settings")
+        entries, _ = runner.history.timeline(
             instance=instance, action=action, limit=max(1, min(limit, 100))
         )
         return {
-            "entries": [
-                {
-                    "id": e.id,
-                    "at": e.at.isoformat(),
-                    "actor": e.actor,
-                    "action": e.action,
-                    "instance": e.instance,
-                    "shared_setting": SETTING_LABELS[e.setting],
-                    "item": identity(e.setting, e.item_key),
-                    "before": _item(e.before),
-                    "after": _item(e.after),
-                    "ok": e.ok,
-                    "error": e.error,
-                    "undo_of": e.undo_of,
-                }
-                for e in entries
-            ]
+            "entries": [_write(e) if isinstance(e, HistoryEntry) else _change(e) for e in entries]
         }
 
     async def health_of(name: str) -> list[dict[str, Any]] | dict[str, str]:

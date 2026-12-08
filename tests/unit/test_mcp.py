@@ -1,5 +1,6 @@
 import asyncio
 import json
+from datetime import UTC, datetime
 
 import pytest
 from fakes import FakePihole, bl, dom, fake_factory, make_config
@@ -8,7 +9,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import SecretStr
 
 from plumb.config import McpConfig, NotificationsConfig
-from plumb.history import HistoryStore
+from plumb.history import HistoryStore, SettingChange
 from plumb.items import Setting
 from plumb.main import create_app
 from plumb.mcp_server import build_mcp
@@ -169,6 +170,39 @@ async def test_bad_drift_id_is_rejected(tmp_path):
     for bad in (["nonsense"], ['domains|{"a": 1}'], []):
         with pytest.raises(ToolError, match="drift_id"):
             await mcp.call_tool("revert", {"replica": "ph2", "drift_ids": bad})
+
+
+async def test_list_history_returns_writes_and_setting_changes(tmp_path):
+    cfg, runner, fakes = build(tmp_path, allow_writes=True)
+    mcp = build_mcp(cfg, runner)
+    fakes["ph1"].put(dom("x.com"))
+    await call(mcp, "run_check")
+    drift = (await call(mcp, "list_drift", replica="ph2"))["drift"][0]
+    await call(mcp, "revert", replica="ph2", drift_ids=[drift["drift_id"]])
+    runner.history.record_change(
+        SettingChange(None, datetime.now(UTC), "admin", "ph2", "auto_revert_on")
+    )
+
+    entries = (await call(mcp, "list_history"))["entries"]
+    assert [e["kind"] for e in entries] == ["setting_change", "write"]
+    change, write = entries
+    assert change["instance"] == "ph2" and change["before"] is None
+    assert change["change"] == "auto_revert_on" and change["actor"] == "admin"
+    assert write["action"] == "revert" and write["actor"] == "agent"
+
+    only_changes = (await call(mcp, "list_history", action="settings"))["entries"]
+    assert [e["kind"] for e in only_changes] == ["setting_change"]
+    only_writes = (await call(mcp, "list_history", action="revert"))["entries"]
+    assert [e["kind"] for e in only_writes] == ["write"]
+
+
+async def test_setting_change_without_instance_has_null_instance(tmp_path):
+    cfg, runner, _ = build(tmp_path)
+    runner.history.record_change(
+        SettingChange(None, datetime.now(UTC), "admin", "", "auto_revert_off")
+    )
+    entries = (await call(build_mcp(cfg, runner), "list_history"))["entries"]
+    assert entries[0]["kind"] == "setting_change" and entries[0]["instance"] is None
 
 
 # -- over HTTP -----------------------------------------------------------------------
