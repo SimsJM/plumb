@@ -4,6 +4,8 @@ All notable changes to Plumb are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-08
+
 ### Added
 
 - History records Instance changes: Replicas added and removed, Make Primary, each field changed by Edit (a password only as "changed"), and Manage these in the UI.
@@ -76,4 +78,5 @@ Plumb was built with AI coding agents from a spec written by its maintainer, who
 - Two Instance edits saved at the same moment no longer lose one of them.
 - The History page stays fast as History grows.
 
+[0.2.0]: https://github.com/SimsJM/plumb/releases/tag/v0.2.0
 [0.1.0]: https://github.com/SimsJM/plumb/releases/tag/v0.1.0

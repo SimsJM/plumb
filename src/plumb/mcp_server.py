@@ -17,6 +17,7 @@ from mcp.types import ToolAnnotations
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from . import __version__
 from .apply import ItemResult, MassDelete
 from .config import AppConfig
 from .diff import DRIFT_KIND_LABELS, Drift, drift_id, parse_drift_id
@@ -111,7 +112,7 @@ def _change(c: SettingChange) -> dict[str, Any]:
 def build_mcp(cfg: AppConfig, runner: Runner, writes: bool = True) -> MCPServer:
     """The tools agents get. writes=False builds the read-only server for PLUMB_MCP_READ_TOKEN;
     otherwise the write tools follow mcp.allow_writes."""
-    mcp = MCPServer(name="plumb", title="Plumb", instructions=INSTRUCTIONS, version="0.1.0")
+    mcp = MCPServer(name="plumb", title="Plumb", instructions=INSTRUCTIONS, version=__version__)
     read_only = ToolAnnotations(read_only_hint=True, open_world_hint=False)
     write_hint = ToolAnnotations(
         read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False
