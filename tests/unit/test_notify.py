@@ -143,3 +143,11 @@ def test_send_without_a_running_loop_is_inline():
     sent = []
     background_notifier(lambda t, b: sent.append(t)).emit("drift_found", "ph2", "body")
     assert sent == ["Plumb: ph2 has Drift"]
+
+
+def test_auto_reverted_links_to_what_it_changed():
+    n, sent = notifier(public_url="https://plumb.lan")
+    n.emit_grouped("auto_reverted", [("ph2", "Reverted 1")])
+    n.emit_grouped("auto_reverted", [("ph2", "Reverted 1"), ("ph3", "Reverted 2")])
+    assert sent[0][1].endswith("https://plumb.lan/history?instance=ph2&by=auto")
+    assert sent[1][1].endswith("https://plumb.lan/history?by=auto")

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fakes import FakePihole, bl, dom, fake_factory, make_config
@@ -364,8 +365,35 @@ def test_history_pagination_keeps_filters(tmp_path):
     asyncio.run(runner.apply("revert", "ph2", sel, "anonymous"))
     page = client.get("/history?setting=domains").text
     assert "Page 1 of 2" in page
-    assert "setting=domains&amp;page=2" in page or "setting=domains&page=2" in page
+    assert "setting=domains&amp;" in page and "until=&page=2" in page
     assert "Page 2 of 2" in client.get("/history?setting=domains&page=2").text
+
+
+def test_history_filters_by_actor_result_and_date(tmp_path):
+    client, runner, fakes = build(tmp_path, replicas=("ph2",))
+    fakes["ph1"].put(dom("a.com"), dom("b.com"), dom("c.com"))
+    fakes["ph2"].fail_on = {("c.com", "deny", "exact")}
+    check(runner)
+    key = lambda d: (Setting.DOMAINS, (d, "deny", "exact"))  # noqa: E731
+    asyncio.run(runner.apply("revert", "ph2", [key("a.com")], "admin"))
+    asyncio.run(runner.apply("revert", "ph2", [key("b.com")], "agent"))
+    asyncio.run(runner.apply("revert", "ph2", [key("c.com")], "admin"))
+    count = lambda **f: runner.history.timeline(**f)[1]  # noqa: E731
+    assert count(actor="you") == 2 and count(actor="agent") == 1 and count(actor="auto") == 0
+    assert count(failed=True) == 1
+    today = datetime.now(UTC).date()
+    assert count(since=today.isoformat(), until=today.isoformat()) == 3
+    assert count(until=(today - timedelta(days=1)).isoformat()) == 0
+    page = client.get("/history?by=agent").text
+    assert "b.com" in page and "a.com" not in page
+    assert "c.com" in client.get("/history?result=failed").text
+    assert client.get("/history?since=nonsense").status_code == 200  # a bad date is ignored
+
+
+def test_auto_revert_links_to_its_history(tmp_path):
+    client, runner, fakes = build(tmp_path)
+    check(runner)
+    assert 'href="/history?instance=ph2&by=auto"' in client.get("/replicas/ph2").text
 
 
 def test_favicon(tmp_path):

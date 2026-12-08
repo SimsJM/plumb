@@ -26,6 +26,20 @@
       {% for s, label in SETTING_LABELS.items() %}<option value="{{ s.value }}" {% if f_setting == s.value %}selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
   </label>
+  <label>Actor
+    <select name="by">
+      <option value="">All</option>
+      {% for value, label in ACTOR_FILTERS.items() %}<option value="{{ value }}" {% if f_by == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Result
+    <select name="result">
+      <option value="">All</option>
+      <option value="failed" {% if f_result == "failed" %}selected{% endif %}>Failed</option>
+    </select>
+  </label>
+  <label>From <input type="date" name="since" value="{{ f_since }}"></label>
+  <label>To <input type="date" name="until" value="{{ f_until }}"></label>
   <button type="submit" class="btn">Filter</button>
 </form>
 
@@ -81,7 +95,7 @@
   </tbody>
 </table>
 </div>
-{% set qs = "instance=" ~ f_instance ~ "&action=" ~ f_action ~ "&setting=" ~ f_setting %}
+{% set qs = "instance=" ~ f_instance ~ "&action=" ~ f_action ~ "&setting=" ~ f_setting ~ "&by=" ~ f_by ~ "&result=" ~ f_result ~ "&since=" ~ f_since ~ "&until=" ~ f_until %}
 <nav class="pager" aria-label="Pages">
   {% if page > 1 %}<a href="/history?{{ qs }}&page={{ page - 1 }}">Previous</a>{% endif %}
   <span>Page {{ page }} of {{ pages }}</span>

@@ -4,6 +4,7 @@
 {% set conflicts = drifts|selectattr("conflict")|list|length %}
 <div class="auto-revert" id="auto-revert">
   <p><strong>Auto-revert:</strong> {{ "On" if on else "Off" }}{% if not card %} <span class="muted">After each Check, Plumb Reverts this Replica's Drift without review. Conflicts, and Drift that keeps coming back, wait for you.</span>{% endif %}</p>
+  {% if not card %}<p><a href="/history?instance={{ name|urlencode }}&by=auto">See what Auto-revert changed on {{ name }}</a></p>{% endif %}
   {% if not manage %}
   <p class="muted">Set in <code>config.yml</code>. To switch it here, choose Manage these in the UI on the <a href="/">Dashboard</a>.</p>
   {% elif on or not plain %}
