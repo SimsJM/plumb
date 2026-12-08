@@ -188,7 +188,8 @@ def error_page(request: Request, status: int, heading: str, message: str) -> HTM
 
 def _set_flash(request: Request, path: str, **payload) -> None:
     """Keep an action's results for the page it redirects to (post, redirect, get)."""
-    # shortcut: in memory, so a restart between the POST and the GET drops the results
+    # shortcut: in memory, so a restart between the POST and the GET drops the results; the
+    # page then says so (flash_lost). Skipped failures never reach History, so it can't rebuild.
     flashes = getattr(request.app.state, "flashes", None)
     if flashes is None:
         flashes = request.app.state.flashes = {}
@@ -196,16 +197,18 @@ def _set_flash(request: Request, path: str, **payload) -> None:
     flashes[token] = {"path": path, **payload}
     while len(flashes) > 100:
         flashes.pop(next(iter(flashes)))
-    request.session["flash"] = token
+    request.session["flash"] = {"token": token, "path": path}
 
 
 def _pop_flash(request: Request) -> dict:
     flashes = getattr(request.app.state, "flashes", {})
-    token = request.session.get("flash")
-    if not token or flashes.get(token, {}).get("path") != request.url.path:
+    flash = request.session.get("flash")
+    if not isinstance(flash, dict) or flash.get("path") != request.url.path:
         return {}
     request.session.pop("flash")
-    payload = dict(flashes.pop(token))
+    if flash.get("token") not in flashes:  # Plumb restarted (or dropped it) after the action
+        return {"flash_lost": True}
+    payload = dict(flashes.pop(flash["token"]))
     payload.pop("path")
     return payload
 

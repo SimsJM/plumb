@@ -41,6 +41,7 @@
       {% endif %}
     </nav>
     <main class="well">
+      {% if flash_lost %}<p class="notice" role="status">Plumb restarted before showing the results of your last action. Every write is in <a href="/history">History</a>.</p>{% endif %}
       {% block content %}{% endblock %}
     </main>
   </div>

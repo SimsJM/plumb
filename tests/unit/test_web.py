@@ -410,6 +410,23 @@ def test_reviews_say_cname_writes_restart_dns(tmp_path):
     assert "CNAME writes restart ph2&#39;s DNS" in client.get("/history").text  # in its Undo
 
 
+def test_results_lost_to_a_restart_say_so(tmp_path):
+    client, runner, fakes = build(tmp_path)
+    fakes["ph1"].put(dom("x.com"))
+    check(runner)
+    value = f"domains|{json.dumps(['x.com', 'deny', 'exact'])}"
+    token = csrf(client)
+    r = client.post(
+        "/replicas/ph2/apply",
+        data={"csrf_token": token, "action": "revert", "item": value},
+        follow_redirects=False,
+    )
+    client.app.state.flashes.clear()  # what a restart between the POST and the GET does
+    page = client.get(r.headers["location"]).text
+    assert "Plumb restarted before showing the results" in page
+    assert "Plumb restarted" not in client.get("/replicas/ph2").text  # once only
+
+
 def test_favicon(tmp_path):
     client, _, _ = build(tmp_path)
     r = client.get("/favicon.ico", follow_redirects=False)
