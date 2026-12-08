@@ -719,6 +719,35 @@ async def _change_instances(request: Request, change) -> None:
     await request.app.state.runner.replace_instances(change, request.app.state.instance_store.save)
 
 
+def _record(request: Request, actor: str, instance: str, change: str, before=None, after=None):
+    """One Instance change in History (task 40). Passwords are only ever "changed"."""
+    request.app.state.history.record_change(
+        SettingChange(None, datetime.now(UTC), actor, instance, change, before, after)
+    )
+
+
+def _on_off(value: bool) -> str:
+    return "on" if value else "off"
+
+
+def _record_edit(request: Request, actor: str, old: InstanceConfig, new: InstanceConfig):
+    """A History row for each field an Edit changed."""
+    if old.url != new.url:
+        _record(request, actor, new.name, "URL", old.url, new.url)
+    if old.verify_tls != new.verify_tls:
+        before, after = _on_off(old.verify_tls), _on_off(new.verify_tls)
+        _record(request, actor, new.name, "Verify TLS certificate", before, after)
+    if old.allow_insecure_http != new.allow_insecure_http:
+        before, after = _on_off(old.allow_insecure_http), _on_off(new.allow_insecure_http)
+        _record(request, actor, new.name, "Allow insecure HTTP", before, after)
+    if old.password != new.password:
+        _record(request, actor, new.name, "App password", None, "changed")
+    if old.auto_revert != new.auto_revert:
+        _record(
+            request, actor, new.name, "auto_revert_on" if new.auto_revert else "auto_revert_off"
+        )
+
+
 @router.post("/instances/test", response_class=HTMLResponse, dependencies=[Depends(verify_csrf)])
 async def instance_test(request: Request, actor: str = Depends(current_actor)):
     _manageable(request)
@@ -740,10 +769,13 @@ async def instance_save(request: Request, actor: str = Depends(current_actor)):
         return render(request, "_setup_result.html", r=result)
     edit = str(form.get("edit", ""))
     if edit:
+        old = request.app.state.cfg.instance(edit)
         await _change_instances(request, lambda cur: [inst if i.name == edit else i for i in cur])
+        _record_edit(request, actor, old, inst)
         _set_flash(request, "/", notice=f"Saved {inst.name}.")
     else:
         await _change_instances(request, lambda cur: [*cur, inst])
+        _record(request, actor, inst.name, "Replica added", None, inst.url)
         _set_flash(request, "/", notice=f"Added {inst.name}.", review=[inst.name])
     return Response(headers={"HX-Redirect": "/"})
 
@@ -755,6 +787,8 @@ async def move_instances(request: Request, actor: str = Depends(current_actor)):
     if not request.app.state.instances_from_yaml:
         raise HTTPException(409, "These Instances are already managed here.")
     await _change_instances(request, lambda cur: cur)
+    n = len(request.app.state.cfg.instances)
+    _record(request, actor, "", "Instances managed in the UI", "config.yml", f"{n} Instances")
     request.app.state.instances_from_yaml = False
     request.app.state.yaml_ignored = True
     _set_flash(request, "/", notice="Your Instances are now managed here.")
@@ -775,11 +809,7 @@ async def set_auto_revert(request: Request, name: str, actor: str = Depends(curr
                 i.model_copy(update={"auto_revert": on}) if i.name == name else i for i in cur
             ],
         )
-        request.app.state.history.record_change(
-            SettingChange(
-                None, datetime.now(UTC), actor, name, "auto_revert_on" if on else "auto_revert_off"
-            )
-        )
+        _record(request, actor, name, "auto_revert_on" if on else "auto_revert_off")
     back = urlparse(request.headers.get("referer") or "").path
     return RedirectResponse(back if back in ("/", f"/replicas/{name}") else "/", status_code=303)
 
@@ -795,6 +825,9 @@ async def make_primary(request: Request, name: str, actor: str = Depends(current
     if inst.name != old.name:
         new = inst.model_copy(update={"auto_revert": False})  # Auto-revert is for Replicas only
         await _change_instances(request, lambda cur: [new, *(i for i in cur if i.name != name)])
+        _record(request, actor, "", "Primary", old.name, name)
+        if inst.auto_revert:
+            _record(request, actor, name, "auto_revert_off")
         _set_flash(
             request,
             "/",
@@ -816,7 +849,9 @@ async def remove_instance(request: Request, name: str, actor: str = Depends(curr
         raise HTTPException(409, "Make another Instance the Primary before removing this one.")
     if len(cfg.replicas) == 1:
         raise HTTPException(409, "Plumb needs at least one Replica. Add another one first.")
+    url = cfg.instance(name).url
     await _change_instances(request, lambda cur: [i for i in cur if i.name != name])
+    _record(request, actor, name, "Replica removed", url, None)
     _set_flash(request, "/", notice=f"Removed {name}. Its History is kept.")
     return RedirectResponse("/", status_code=303)
 

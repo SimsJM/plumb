@@ -304,6 +304,46 @@ def test_remove_keeps_one_primary_and_one_replica(tmp_path):
     assert client.get("/history").status_code == 200
 
 
+def changes(runner):
+    rows, _ = runner.history.timeline(action="settings")
+    return [(r.instance, r.change, r.before, r.after) for r in reversed(rows)]
+
+
+def test_instance_edits_are_recorded_in_history(tmp_path):
+    client, cfg, runner, fakes = set_up(tmp_path)
+    token = page_csrf(client)
+    client.post("/instances", data={"csrf_token": token, "url-1": "https://ph3", "password-1": "p"})
+    edit = {
+        "csrf_token": token,
+        "edit": "ph2",
+        "url-1": "https://ph2",
+        "password-1": "new-pw",
+        "skip_verify-1": "1",
+        "auto_revert-1": "1",
+    }
+    client.post("/instances", data=edit)
+    client.post("/instances/ph2/primary", data={"csrf_token": token})
+    client.post("/instances/ph3/remove", data={"csrf_token": token})
+    assert changes(runner) == [
+        ("ph3", "Replica added", None, "https://ph3"),
+        ("ph2", "Verify TLS certificate", "on", "off"),
+        ("ph2", "App password", None, "changed"),
+        ("ph2", "auto_revert_on", None, None),
+        ("", "Primary", "ph1", "ph2"),
+        ("ph2", "auto_revert_off", None, None),  # a Primary can't Auto-revert
+        ("ph3", "Replica removed", "https://ph3", None),
+    ]
+    page = client.get("/history?action=settings").text
+    assert "new-pw" not in page and "ph1 → ph2" in page and "None" not in page
+
+
+def test_moving_instances_is_recorded(tmp_path):
+    client, _ = yaml_client(tmp_path)
+    client.post("/instances/move", data={"csrf_token": page_csrf(client)})
+    page = client.get("/history?action=settings").text
+    assert "Instances managed in the UI" in page and "config.yml → 2 Instances" in page
+
+
 def test_instances_from_config_yml_are_read_only(tmp_path):
     cfg = empty_config(tmp_path)
     cfg.primary, cfg.replicas = inst("ph1"), [inst("ph2")]
