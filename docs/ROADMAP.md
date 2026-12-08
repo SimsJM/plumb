@@ -30,6 +30,13 @@
 
 - Done (task 38): Settings page for the Check interval, notifications, public URL and update notice. Still in `config.yml`/`.env`: auth, bind, database, MCP and secrets.
 
+## UI review (2026-12-08)
+
+From screenshots of every page (desktop, dark, phone) after v0.2.0. Not started.
+
+- **Task 45: tidy the copy and fix the Settings layout.** Shorten helper text throughout: the label says what it is, the hint is one short clause, reasons go in the README. Settings labels, inputs and hints run on one line because the stacked styles only apply inside `.setup-instance`. List notification events one per line in plain words, and make it clear which box each save button saves.
+- **Task 46: layout and colour fixes.** The "Replicas in step" tile is green even at 0 of 2. Tighten the Replica page header, hide the Auto-revert History link while it's off, put Select all Drift by the buttons, give Drift tables matching column widths, check the pinned action bar doesn't cover rows, line up the History date filters, and say "Set in config.yml" once.
+
 ## Agents
 
 v0.1 ships an MCP server at `/mcp` (bearer token, writes opt-in). Agents can run a Check,
