@@ -21,6 +21,7 @@ from .apply import ItemResult, MassDelete
 from .config import AppConfig
 from .diff import DRIFT_KIND_LABELS, Drift, drift_id, parse_drift_id
 from .items import SETTING_LABELS, Item, identity
+from .pihole import InstanceUnreachable, PiholeError
 from .runner import Runner
 
 ACTOR = "agent"
@@ -175,6 +176,24 @@ def build_mcp(cfg: AppConfig, runner: Runner) -> MCPServer:
                 for e in entries
             ]
         }
+
+    async def health_of(name: str) -> list[dict[str, Any]] | dict[str, str]:
+        try:
+            async with runner.client_factory(cfg.instance(name)) as client:
+                return await client.blocklist_health()
+        except (InstanceUnreachable, PiholeError) as err:
+            return {"error": str(err)}
+
+    @mcp.tool(annotations=read_only)
+    async def blocklist_health(instance: str | None = None) -> dict[str, Any]:
+        """Each blocklist's download status, domain count and last update, read from the Pi-hole
+        now. instance: one Instance's name, or leave it out for all Instances. Read-only."""
+        ready()
+        names = [i.name for i in cfg.instances]
+        if instance is not None and instance not in names:
+            raise ToolError(f"There's no Instance called {instance}")
+        chosen = names if instance is None else [instance]
+        return {"instances": {name: await health_of(name) for name in chosen}}
 
     if cfg.mcp.allow_writes:
 

@@ -11,6 +11,7 @@ All notable changes to Plumb are listed here. The format follows [Keep a Changel
 - Test connection and the Dashboard card say when a Pi-hole's `app_sudo` is off, because Plumb then can't write Local DNS or CNAME records there. Before, Setup said Connected and the first Revert failed.
 - History filters by **Actor** (you, an agent over MCP, or Auto-revert), **Result** (Failed) and a date range. A Replica's page links to what Auto-revert changed there, and the `auto_reverted` notification links to the same view.
 - **Select all Drift** on a Replica's page ticks every Item a Revert can take, across all Shared settings, leaving out Conflicts. Before, you ticked **All** once per setting.
+- An MCP tool, `blocklist_health`, reports each blocklist's download status, domain count and last update, so an agent can spot failing or stale lists.
 
 ### Changed
 

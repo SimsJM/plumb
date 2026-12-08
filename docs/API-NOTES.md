@@ -11,6 +11,7 @@ The integration tests haven't run yet, because Docker wasn't available on the ma
 - the gravity stream's failure marker (`[✗]`)
 - groups using `comment`, not v5's `description`
 - whether `webserver.api.app_sudo` is needed for config writes with an app password, and whether `/api/auth` says `app-password correct` for one (`tests/integration/test_app_sudo.py`, task 32)
+- the meaning of `/api/lists` `status` codes 1–4 used by `blocklist_health` (task 43)
 
 ## Known behaviour
 

@@ -89,6 +89,44 @@ async def test_config_writes_allowed_without_a_password(api):
         assert await ph.config_writes_allowed() is True
 
 
+async def test_blocklist_health_maps_status_and_dates(api):
+    api.get("/api/lists").respond(
+        json={
+            "lists": [
+                {
+                    "address": "https://a.example/hosts.txt",
+                    "type": "block",
+                    "enabled": True,
+                    "status": 3,
+                    "date_updated": 1733600000,
+                    "number": 100,
+                },
+                {"address": "https://b.example/allow.txt", "type": "allow", "enabled": False},
+            ]
+        }
+    )
+    async with PiholeClient(CFG) as ph:
+        health = await ph.blocklist_health()
+    assert health == [
+        {
+            "address": "https://a.example/hosts.txt",
+            "type": "block",
+            "enabled": True,
+            "status": "failed, using the cached copy",
+            "domains": 100,
+            "updated": "2024-12-07T19:33:20+00:00",
+        },
+        {
+            "address": "https://b.example/allow.txt",
+            "type": "allow",
+            "enabled": False,
+            "status": "unknown",
+            "domains": None,
+            "updated": None,
+        },
+    ]
+
+
 async def test_connection_error_is_unreachable(api):
     api.post("/api/auth").mock(side_effect=httpx.ConnectError("refused"))
     with pytest.raises(InstanceUnreachable):

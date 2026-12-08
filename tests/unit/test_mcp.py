@@ -49,9 +49,47 @@ async def tool_names(mcp):
 async def test_read_only_by_default(tmp_path):
     cfg, runner, _ = build(tmp_path)
     mcp = build_mcp(cfg, runner)
-    assert await tool_names(mcp) == {"get_status", "run_check", "list_drift", "list_history"}
+    assert await tool_names(mcp) == {
+        "get_status",
+        "run_check",
+        "list_drift",
+        "list_history",
+        "blocklist_health",
+    }
     tools = {t.name: t for t in await mcp.list_tools()}
     assert tools["list_drift"].annotations.read_only_hint is True
+    assert tools["blocklist_health"].annotations.read_only_hint is True
+
+
+async def test_blocklist_health_for_all_instances(tmp_path):
+    cfg, runner, fakes = build(tmp_path)
+    fakes["ph2"].health = [{"address": "https://x", "status": "updated"}]
+    out = await call(build_mcp(cfg, runner), "blocklist_health")
+    assert set(out["instances"]) == {"ph1", "ph2", "ph3"}
+    assert out["instances"]["ph2"] == [{"address": "https://x", "status": "updated"}]
+    assert out["instances"]["ph1"] == []
+
+
+async def test_blocklist_health_for_one_instance(tmp_path):
+    cfg, runner, fakes = build(tmp_path)
+    fakes["ph3"].health = [{"address": "https://y", "status": "failed, no copy"}]
+    out = await call(build_mcp(cfg, runner), "blocklist_health", instance="ph3")
+    assert out == {"instances": {"ph3": [{"address": "https://y", "status": "failed, no copy"}]}}
+
+
+async def test_blocklist_health_unknown_instance_is_a_tool_error(tmp_path):
+    cfg, runner, _ = build(tmp_path)
+    with pytest.raises(ToolError, match="There's no Instance called nope"):
+        await build_mcp(cfg, runner).call_tool("blocklist_health", {"instance": "nope"})
+
+
+async def test_blocklist_health_unreachable_instance_does_not_stop_others(tmp_path):
+    cfg, runner, fakes = build(tmp_path)
+    fakes["ph2"].unreachable = True
+    fakes["ph3"].health = [{"address": "https://z"}]
+    out = await call(build_mcp(cfg, runner), "blocklist_health")
+    assert "error" in out["instances"]["ph2"]
+    assert out["instances"]["ph3"] == [{"address": "https://z"}]
 
 
 async def test_writes_appear_when_allowed(tmp_path):
