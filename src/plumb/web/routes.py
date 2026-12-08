@@ -222,6 +222,7 @@ def _dashboard_ctx(request: Request) -> dict:
     return {
         "manage": not request.app.state.instances_from_yaml,
         "yaml_ignored": request.app.state.yaml_ignored,
+        "config_writes": request.app.state.runner.config_writes,
         "latest": latest,
         "statuses": statuses,
         "drift": drift,

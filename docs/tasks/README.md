@@ -60,6 +60,7 @@ These come from `docs/ROADMAP.md` and the product review of November 2026, not f
 | 29 | Move config.yml Instances to the UI | none |
 | 30 | Auto-revert switch | 29 |
 | 31 | Login failed, not Unreachable | none |
+| 32 | Say when app_sudo is off | none |
 
 ## Rules for every task
 

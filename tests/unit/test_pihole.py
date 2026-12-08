@@ -63,6 +63,32 @@ async def test_bad_login_raises_pihole_error(api):
             pass
 
 
+def sudo(value) -> httpx.Response:
+    return httpx.Response(200, json={"config": {"webserver": {"api": {"app_sudo": value}}}})
+
+
+@pytest.mark.parametrize(
+    "message,app_sudo,expected",
+    [
+        ("password correct", False, True),  # the main password can always write config
+        ("app-password correct", True, True),
+        ("app-password correct", False, False),
+        ("app-password correct", "odd", None),  # Pi-hole didn't say: unknown, not a warning
+    ],
+)
+async def test_config_writes_allowed(api, message, app_sudo, expected):
+    api.post("/api/auth").respond(json={"session": {"valid": True, "sid": "S", "message": message}})
+    api.get("/api/config/webserver/api/app_sudo").mock(return_value=sudo(app_sudo))
+    async with PiholeClient(CFG) as ph:
+        assert await ph.config_writes_allowed() is expected
+
+
+async def test_config_writes_allowed_without_a_password(api):
+    api.post("/api/auth").respond(json={"session": {"valid": True, "sid": None}})
+    async with PiholeClient(CFG) as ph:
+        assert await ph.config_writes_allowed() is True
+
+
 async def test_connection_error_is_unreachable(api):
     api.post("/api/auth").mock(side_effect=httpx.ConnectError("refused"))
     with pytest.raises(InstanceUnreachable):

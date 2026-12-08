@@ -1,6 +1,7 @@
 {% if r.ok %}
 <p class="setup-ok" data-passed><span aria-hidden="true">✓</span> {{ r.message }}</p>
 <p class="muted">{% for label, n in r.counts %}{{ n }} {{ label }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+{% if r.config_writes is false %}<p class="notice">app_sudo is off, so Plumb can't write Local DNS or CNAME records to this Pi-hole. To Revert or Promote those, turn on <code>webserver.api.app_sudo</code> in Settings → All settings → Webserver and API.</p>{% endif %}
 {% if r.no_api_password %}<p class="notice">This Pi-hole has no API password set, so anyone on your network can change it.</p>{% endif %}
 {% else %}
 <p class="notice notice-unreachable" role="alert">{{ r.message }}</p>
