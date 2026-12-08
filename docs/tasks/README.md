@@ -61,6 +61,7 @@ These come from `docs/ROADMAP.md` and the product review of November 2026, not f
 | 30 | Auto-revert switch | 29 |
 | 31 | Login failed, not Unreachable | none |
 | 32 | Say when app_sudo is off | none |
+| 33 | Select all Drift | none |
 
 ## Rules for every task
 

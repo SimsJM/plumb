@@ -58,6 +58,10 @@
   </div>
   {% endif %}
   {% if status == "stale" %}<p class="notice">These results are from the last good Check, because {{ cfg.primary.name }} didn't answer.</p>{% endif %}
+  {% set plain = grouped.values()|sum(start=[])|rejectattr("conflict")|list|length %}
+  {% set total = grouped.values()|sum(start=[])|length %}
+  {# One tick for every Item a Revert can take; hidden without JavaScript, which it needs #}
+  {% if plain %}<p class="select-every" hidden><label><input type="checkbox" class="select-all-drift"> Select all {{ plain }} Drift{% if plain < total %} (Conflicts excluded){% endif %}</label></p>{% endif %}
   {% for setting, entries in grouped.items() %}
   <fieldset class="box">
     <legend class="box-title"><h2 class="box-title">{{ SETTING_LABELS[setting] }} <span class="muted">({{ entries|length }})</span></h2></legend>
@@ -139,6 +143,10 @@
     function plural(n) { return n + (n === 1 ? ' Item' : ' Items'); }
     function sync(form) {
       var n = items(form).length;
+      var every = form.querySelector('.select-all-drift');
+      if (every) {
+        every.checked = form.querySelectorAll('input[name="item"]:not([data-conflict]):not(:checked)').length === 0;
+      }
       var conflict = form.querySelector('input[name="item"][data-conflict]:checked') !== null;
       var revert = form.querySelector('[data-review="revert"]');
       var promote = form.querySelector('[data-review="promote"]');
@@ -194,6 +202,11 @@
           form.querySelector('.review .confirm').disabled = !e.target.checked;
           return;
         }
+        if (e.target.classList.contains('select-all-drift')) {
+          form.querySelectorAll('input[name="item"]:not([data-conflict])').forEach(function (c) {
+            c.checked = e.target.checked;
+          });
+        }
         if (e.target.classList.contains('select-all')) {
           e.target.closest('fieldset').querySelectorAll('input[name="item"]').forEach(function (c) {
             c.checked = e.target.checked;
@@ -210,6 +223,8 @@
         }
       });
       sync(form);
+      var every = form.querySelector('.select-every');
+      if (every) every.hidden = false;
     });
   })();
 </script>
