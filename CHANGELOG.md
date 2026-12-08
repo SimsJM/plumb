@@ -4,9 +4,14 @@ All notable changes to Plumb are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Changed
+
+- A Pi-hole that rejects Plumb's app password now shows **Login failed**, not Unreachable, and the message says to check the password instead of the network. It sends a new `login_failed` notification (on by default) instead of `instance_unreachable`.
+
 ### Added
 
 - **Manage these in the UI** on the Dashboard moves Instances set in `config.yml`, with their passwords, into the database, so you can edit them and switch Auto-revert on or off in the UI. Instances in both places no longer stop Plumb from starting: the ones in the database win, with a warning.
+- Turn Auto-revert on or off from a Replica's page or its Dashboard card, without Edit or a connection test. Turning it on while there's Drift shows the writes it will make first, then makes them. History records who turned it on or off, and the Action filter has **Setting change**.
 
 ## [0.1.0] - 2026-11-29
 

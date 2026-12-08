@@ -46,7 +46,8 @@ class Drift:
         )
 
 
-Status = Literal["ok", "drift", "unreachable", "stale", "rebuilding"]
+Status = Literal["ok", "drift", "unreachable", "login_failed", "stale", "rebuilding"]
+DOWN = ("unreachable", "login_failed")  # no snapshot this Check: Drift unknown
 
 
 @dataclass

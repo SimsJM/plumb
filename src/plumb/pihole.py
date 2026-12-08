@@ -29,6 +29,10 @@ class PiholeError(Exception):
     """A 4xx or an unexpected response."""
 
 
+class LoginFailed(PiholeError):
+    """The Pi-hole answered but rejected Plumb's app password."""
+
+
 def _seg(value: str) -> str:
     return quote(value, safe="")
 
@@ -55,7 +59,7 @@ class PiholeClient:
             )
             session = data.get("session") or {}
             if not session.get("valid"):
-                raise PiholeError(f"{self.name}: authentication failed")
+                raise LoginFailed(f"{self.name}: authentication failed")
             # A Pi-hole with no password set answers valid with no sid: no header is needed.
             self._sid = session.get("sid")
             if self._sid is None:
@@ -93,7 +97,7 @@ class PiholeClient:
         if resp.status_code >= 500:
             raise InstanceUnreachable(f"{self.name}: HTTP {resp.status_code}")
         if resp.status_code == 401 and path == "/api/auth":
-            raise PiholeError(f"{self.name}: authentication failed")
+            raise LoginFailed(f"{self.name}: authentication failed")
         if resp.status_code >= 400:
             message = ""
             with contextlib.suppress(ValueError, AttributeError):

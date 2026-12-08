@@ -214,7 +214,21 @@ def test_unreachable_replica_shows_last_answered(tmp_path):
     check(runner)
     page = client.get("/").text
     assert "ph3 didn't answer" in page and "last answered" in page
-    assert "badge-unreachable" in page and "1 unreachable" in page
+    assert "badge-unreachable" in page and "1 not Checked" in page
+
+
+def test_rejected_password_says_so_not_didnt_answer(tmp_path):
+    client, runner, fakes = build(tmp_path)
+    check(runner)
+    fakes["ph3"].login_fails = True
+    check(runner)
+    page = client.get("/").text
+    assert "ph3 rejected Plumb's app password" in page and "Login failed" in page
+    assert "ph3 didn't answer" not in page
+    assert "rejected Plumb's app password" in client.get("/replicas/ph3").text
+    fakes["ph1"].login_fails = True
+    check(runner)
+    assert "ph1 rejected Plumb's app password, so the Check was skipped" in client.get("/").text
 
 
 def test_revert_via_form(tmp_path):

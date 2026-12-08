@@ -1,0 +1,36 @@
+{# Auto-revert on or off for one Replica. Turning it on while there's Drift reviews what it will Revert first. #}
+{% macro auto_revert_switch(name, on, drifts, card=False) -%}
+{% set plain = drifts|rejectattr("conflict")|list %}
+{% set conflicts = drifts|selectattr("conflict")|list|length %}
+<div class="auto-revert" id="auto-revert">
+  <p><strong>Auto-revert:</strong> {{ "On" if on else "Off" }}{% if not card %} <span class="muted">After each Check, Plumb Reverts this Replica's Drift without review. Conflicts, and Drift that keeps coming back, wait for you.</span>{% endif %}</p>
+  {% if not manage %}
+  <p class="muted">Set in <code>config.yml</code>. To switch it here, choose Manage these in the UI on the <a href="/">Dashboard</a>.</p>
+  {% elif on or not plain %}
+  <form method="post" action="/auto-revert/{{ name }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" name="auto_revert" value="{{ 'off' if on else 'on' }}" class="btn btn-small">Turn {{ "off" if on else "on" }}<span class="visually-hidden"> Auto-revert for {{ name }}</span></button>
+  </form>
+  {% elif card %}
+  <a class="btn btn-small" href="/replicas/{{ name }}#auto-revert">Turn on<span class="visually-hidden"> Auto-revert for {{ name }}</span></a>
+  {% else %}
+  <details class="manage">
+    <summary class="btn btn-small">Turn on<span class="visually-hidden"> Auto-revert for {{ name }}</span></summary>
+    <form method="post" action="/auto-revert/{{ name }}" class="box review">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <p>Auto-revert will make {{ "this write" if plain|length == 1 else "these " ~ plain|length ~ " writes" }} on {{ name }} now, and Revert new Drift after each Check:</p>
+      <ul>
+        {% for d in plain %}{% set w = write_plan(d, "revert", cfg.primary.name) %}
+        <li><strong class="verb{% if w.verb == 'Delete' %} verb-delete{% endif %}">{{ w.verb }}</strong> <code class="identity">{{ w.item }}</code> {{ w.rest }}</li>
+        {% endfor %}
+      </ul>
+      {% if conflicts %}<p class="muted">{{ conflicts }} {{ "Conflict waits" if conflicts == 1 else "Conflicts wait" }} for you.</p>{% endif %}
+      <div class="action-row">
+        <button type="submit" name="auto_revert" value="on" class="btn btn-danger">Turn on and Revert {{ plain|length }} {{ "Item" if plain|length == 1 else "Items" }}</button>
+        <button type="button" class="btn cancel">Cancel</button>
+      </div>
+    </form>
+  </details>
+  {% endif %}
+</div>
+{%- endmacro %}

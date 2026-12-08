@@ -50,6 +50,7 @@ class NotificationEvents(BaseModel):
     drift_found: bool = True
     drift_cleared: bool = True
     instance_unreachable: bool = True
+    login_failed: bool = True
     instance_recovered: bool = True
     gravity_failed: bool = True
     auto_reverted: bool = True

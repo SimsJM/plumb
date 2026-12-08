@@ -10,7 +10,7 @@ from collections.abc import Callable
 from typing import Literal
 
 from .config import NotificationsConfig
-from .diff import Drift
+from .diff import DOWN, Drift
 from .history import InstanceState
 from .items import SETTING_LABELS, Setting
 
@@ -20,6 +20,7 @@ Event = Literal[
     "drift_found",
     "drift_cleared",
     "instance_unreachable",
+    "login_failed",
     "instance_recovered",
     "gravity_failed",
     "auto_reverted",
@@ -29,6 +30,7 @@ EVENT_WORDS = {
     "drift_found": "has Drift",
     "drift_cleared": "is in step",
     "instance_unreachable": "is unreachable",
+    "login_failed": "rejected Plumb's password",
     "instance_recovered": "is reachable again",
     "gravity_failed": "gravity rebuild failed",
     "auto_reverted": "was Auto-reverted",
@@ -47,10 +49,12 @@ def _drift_events(old_fp: str, new_fp: str) -> list[Event]:
 def transitions(prev: InstanceState | None, new: InstanceState) -> list[Event]:
     if new.status in ("stale", "rebuilding"):
         return []
-    was_reachable = prev is None or prev.status != "unreachable"
+    was_reachable = prev is None or prev.status not in DOWN
     old_fp = prev.drift_fingerprint if prev else ""
-    if new.status == "unreachable":
-        return ["instance_unreachable"] if was_reachable else []
+    if new.status in DOWN:
+        if prev is not None and prev.status == new.status:
+            return []
+        return ["login_failed" if new.status == "login_failed" else "instance_unreachable"]
     if not was_reachable:
         # the stored fingerprint is the last reachable one, since unreachable keeps it
         return ["instance_recovered", *_drift_events(old_fp, new.drift_fingerprint)]

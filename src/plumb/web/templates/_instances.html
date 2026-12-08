@@ -1,4 +1,5 @@
 {% from "_badge.html" import status_badge, role_badge with context %}
+{% from "_auto_revert.html" import auto_revert_switch with context %}
 {% macro tile(kind, number, caption, count, href=None) -%}
 {% set cls = "tile tile-" ~ kind ~ (" tile-zero" if not count else "") %}
 {% if href and count %}<a class="{{ cls }}" href="{{ href }}">{% else %}<div class="{{ cls }}">{% endif %}
@@ -6,10 +7,10 @@
 {% if href and count %}</a>{% else %}</div>{% endif %}
 {%- endmacro %}
 <div id="instances" class="stack">
-  {% if latest %}<p class="visually-hidden" data-summary>{{ in_step }} of {{ cfg.replicas|length }} Replicas in step, {{ drift_total }} Drift, {{ conflict_total }} {{ "Conflict" if conflict_total == 1 else "Conflicts" }}{% if unreachable %}, {{ unreachable|join(", ") }} didn't answer{% endif %}.</p>{% endif %}
+  {% if latest %}<p class="visually-hidden" data-summary>{{ in_step }} of {{ cfg.replicas|length }} Replicas in step, {{ drift_total }} Drift, {{ conflict_total }} {{ "Conflict" if conflict_total == 1 else "Conflicts" }}{% if unreachable %}, {{ unreachable|join(", ") }} not Checked{% endif %}.</p>{% endif %}
   <section class="tiles" aria-label="Summary">
     {{ tile("in-step", in_step ~ " / " ~ cfg.replicas|length,
-            "Replicas in step" ~ (" · " ~ unreachable|length ~ " unreachable" if unreachable else ""), latest) }}
+            "Replicas in step" ~ (" · " ~ unreachable|length ~ " not Checked" if unreachable else ""), latest) }}
     {{ tile("drift", drift_total, "Drift" if drift_total == 1 else "Drifts", drift_total,
             "/replicas/" ~ drift_link if drift_link else None) }}
     {{ tile("conflict", conflict_total, "Conflict" if conflict_total == 1 else "Conflicts", conflict_total,
@@ -20,12 +21,18 @@
 
   {% if not latest %}
   <p class="notice">No Check has run yet.</p>
+  {% elif not latest.primary_reachable and statuses.get(cfg.primary.name) == "login_failed" %}
+  <p class="notice notice-error" role="alert">{{ cfg.primary.name }} rejected Plumb's app password, so the Check was skipped. Check the app password on the Pi-hole{% if manage %}, then Edit {{ cfg.primary.name }} below{% else %}, then update it in <code>.env</code>{% endif %}. Replica results below are from the last good Check.</p>
   {% elif not latest.primary_reachable %}
   <p class="notice notice-error" role="alert">{{ cfg.primary.name }} didn't answer, so the Check was skipped. Check that its API is reachable, then run the Check again. Replica results below are from the last good Check.</p>
   {% endif %}
   {% for name in unreachable %}
   {% set seen = answered.get(name) %}
+  {% if statuses.get(name) == "login_failed" %}
+  <p class="notice notice-unreachable" role="alert">{{ name }} rejected Plumb's app password at the {{ latest.at.strftime("%H:%M") }} Check{% if seen %} (last answered {{ seen.strftime("%Y-%m-%d %H:%M UTC") }}){% endif %}, so its Drift is unknown. Check the app password on the Pi-hole{% if manage %}, then Edit {{ name }} below{% else %}, then update it in <code>.env</code>{% endif %}.</p>
+  {% else %}
   <p class="notice notice-unreachable" role="alert">{{ name }} didn't answer the {{ latest.at.strftime("%H:%M") }} Check{% if seen %} (last answered {{ seen.strftime("%Y-%m-%d %H:%M UTC") }}){% endif %}, so its Drift is unknown. Check that its API is reachable, then run the Check again.</p>
+  {% endif %}
   {% endfor %}
 
   <section class="cards" aria-label="Instances">
@@ -44,8 +51,8 @@
       {% endif %}
       {% if status in STATUS_HELP %}<p class="muted">{{ STATUS_HELP[status] }}</p>{% endif %}
       <p class="muted"><code class="identity">{{ inst.url }}</code></p>
-      {% if inst.auto_revert and not is_primary %}<p class="muted">Auto-revert on</p>{% endif %}
-      {% if status == "unreachable" %}
+      {% if not is_primary %}{{ auto_revert_switch(inst.name, inst.auto_revert, drift.get(inst.name, []), card=True) }}{% endif %}
+      {% if status in DOWN %}
       <p class="muted">Last answered: {{ answered[inst.name].strftime("%Y-%m-%d %H:%M UTC") if answered.get(inst.name) else "never" }}</p>
       {% else %}
       <p class="muted">Last Check: {{ latest.at.strftime("%Y-%m-%d %H:%M UTC") if latest else "never" }}</p>
@@ -62,7 +69,7 @@
           <form method="post" action="/instances/{{ inst.name }}/primary" class="box review">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <p>Make {{ inst.name }} the Primary? {{ cfg.primary.name }} becomes a Replica.</p>
-            {% if status in ("unreachable", "stale", None) %}
+            {% if status in DOWN or status in ("stale", None) %}
             <p class="notice notice-unreachable">{{ inst.name }}'s Drift is unknown, so the other Instances may show new Drift against it.</p>
             {% elif count %}
             <p class="notice notice-drift">{{ inst.name }} has {{ count }} Drift. After the change, the other Instances will show {{ "it" if count == 1 else "those " ~ count }} as Drift against it.</p>
@@ -92,7 +99,7 @@
       </div>
       {% endif %}
       {% if not is_primary %}
-      <p><a href="/replicas/{{ inst.name }}">{% if count and status != "unreachable" %}Review {{ count }} Drift on {{ inst.name }}{% else %}Review {{ inst.name }}{% endif %}</a></p>
+      <p><a href="/replicas/{{ inst.name }}">{% if count and status not in DOWN %}Review {{ count }} Drift on {{ inst.name }}{% else %}Review {{ inst.name }}{% endif %}</a></p>
       {% endif %}
     </article>
     {% endfor %}

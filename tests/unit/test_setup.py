@@ -108,14 +108,14 @@ async def test_try_connection_outcomes(tmp_path):
 
 
 async def test_try_connection_explains_auth_failure():
-    from plumb.pihole import PiholeError
+    from plumb.pihole import LoginFailed
 
     class Rejects:
         def __init__(self, cfg):
             pass
 
         async def __aenter__(self):
-            raise PiholeError("ph1: authentication failed")
+            raise LoginFailed("ph1: authentication failed")
 
         async def __aexit__(self, *exc):
             pass
@@ -351,8 +351,53 @@ def test_auto_revert_checkbox_is_stored_per_replica(tmp_path):
     # the first Check after Setup Auto-reverted ph2 with actor auto
     assert fakes["ph2"].get(Setting.BLOCKLISTS, ("https://a.example/list.txt", "block"))
     assert [e.actor for e in runner.history.list()] == ["auto"]
-    assert "Auto-revert on" in client.get("/").text
-    assert "Auto-revert on" in client.get("/replicas/ph2").text
+    assert "<strong>Auto-revert:</strong> On" in client.get("/").text
+    assert "<strong>Auto-revert:</strong> On" in client.get("/replicas/ph2").text
+
+
+def set_up_off(tmp_path):
+    """Set up with Auto-revert off, so ph2 has 1 Drift (a blocklist missing)."""
+    client, cfg, runner, fakes = build(tmp_path)
+    data = form(csrf(client), ("https://ph1", "pw1"), ("https://ph2", "pw2"))
+    client.post("/setup", data=data)
+    return client, cfg, runner, fakes
+
+
+def test_turning_auto_revert_on_reviews_the_drift_then_reverts_it(tmp_path):
+    client, cfg, runner, fakes = set_up_off(tmp_path)
+    page = client.get("/replicas/ph2").text
+    assert "Auto-revert will make this write on ph2 now" in page
+    assert "Turn on and Revert 1 Item" in page
+    card = client.get("/").text
+    assert 'href="/replicas/ph2#auto-revert"' in card  # the card sends you to the review
+    client.post(
+        "/auto-revert/ph2",
+        data={"csrf_token": page_csrf(client), "auto_revert": "on"},
+        headers={"referer": "http://testserver/replicas/ph2"},
+    )
+    assert stored(cfg)[1].auto_revert and cfg.instance("ph2").auto_revert
+    assert fakes["ph2"].get(Setting.BLOCKLISTS, ("https://a.example/list.txt", "block"))
+    history = client.get("/history").text
+    assert "Setting change" in history and "off → on" in history
+
+
+def test_turning_auto_revert_off_is_one_click_and_recorded(tmp_path):
+    client, cfg, runner, _ = set_up_off(tmp_path)
+    token = page_csrf(client)
+    for value in ("on", "off", "off"):  # the repeated off changes nothing and records nothing
+        client.post("/auto-revert/ph2", data={"csrf_token": token, "auto_revert": value})
+    assert not cfg.instance("ph2").auto_revert
+    rows, total = runner.history.timeline(action="settings")
+    assert [r.change for r in rows] == ["auto_revert_off", "auto_revert_on"] and total == 2
+    assert runner.history.timeline(action="revert")[1] == 1  # the Revert from turning it on
+    assert runner.history.timeline(setting=Setting.BLOCKLISTS)[1] == 1  # filters skip changes
+
+
+def test_auto_revert_switch_needs_ui_managed_instances(tmp_path):
+    client, _ = yaml_client(tmp_path)
+    assert "To switch it here, choose Manage these in the UI" in client.get("/replicas/ph2").text
+    r = client.post("/auto-revert/ph2", data={"csrf_token": page_csrf(client), "auto_revert": "on"})
+    assert r.status_code == 409
 
 
 def test_make_primary_turns_auto_revert_off(tmp_path):

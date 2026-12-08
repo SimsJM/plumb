@@ -20,11 +20,20 @@ from .apply import (
     undo_entry,
 )
 from .config import AppConfig, InstanceConfig
-from .diff import CheckResult, Drift, DriftKind, Status, compare, fingerprint, mark_conflicts
+from .diff import (
+    DOWN,
+    CheckResult,
+    Drift,
+    DriftKind,
+    Status,
+    compare,
+    fingerprint,
+    mark_conflicts,
+)
 from .history import HistoryStore, InstanceState
 from .items import SETTING_LABELS, Item, Key, Setting, identity, item_from_json, item_to_json
 from .notify import Event, Notifier, drift_summary, transitions
-from .pihole import ClientFactory, InstanceUnreachable, PiholeClient, PiholeError
+from .pihole import ClientFactory, InstanceUnreachable, LoginFailed, PiholeClient, PiholeError
 
 log = logging.getLogger(__name__)
 
@@ -146,19 +155,20 @@ class Runner:
             p_snap = await self._snapshot(primary)
         except (InstanceUnreachable, PiholeError) as err:
             log.warning("Check skipped: Primary %s", err)
+            down: Status = "login_failed" if isinstance(err, LoginFailed) else "unreachable"
             prev_drift = self.latest.drift if self.latest else {}
             result = CheckResult(
                 at=now,
                 primary_reachable=False,
-                statuses={primary: "unreachable", **{r.name: "stale" for r in self.cfg.replicas}},
+                statuses={primary: down, **{r.name: "stale" for r in self.cfg.replicas}},
                 drift={r.name: prev_drift.get(r.name, []) for r in self.cfg.replicas},
             )
-            self._record_state(primary, "unreachable", None, now, {})
+            self._record_state(primary, down, None, now, {})
             self.latest = result
             return result
 
         drift: dict[str, list[Drift]] = {}
-        unreachable: set[str] = set()
+        unreachable: dict[str, Status] = {}  # Replicas with no snapshot, and why
         for rep in self.cfg.replicas:
             try:
                 r_snap = await self._snapshot(rep.name)
@@ -167,7 +177,9 @@ class Runner:
             except (InstanceUnreachable, PiholeError) as err:
                 log.warning("Replica unreachable: %s", err)
                 drift[rep.name] = []
-                unreachable.add(rep.name)
+                unreachable[rep.name] = (
+                    "login_failed" if isinstance(err, LoginFailed) else "unreachable"
+                )
         drift = mark_conflicts(drift)
         if auto and await self._auto_revert(item_counts(p_snap), drift, unreachable):
             return await self._check(auto=False)  # what's left after Auto-revert is the result
@@ -175,7 +187,7 @@ class Runner:
         statuses: dict[str, Status] = {primary: "ok"}
         for rep in self.cfg.replicas:
             if rep.name in unreachable:
-                statuses[rep.name] = "unreachable"
+                statuses[rep.name] = unreachable[rep.name]
             else:
                 statuses[rep.name] = "drift" if drift[rep.name] else "ok"
 
@@ -183,7 +195,7 @@ class Runner:
         self._record_state(primary, "ok", "", now, grouped)
         for rep in self.cfg.replicas:
             status = statuses[rep.name]
-            fp = None if status == "unreachable" else fingerprint(drift[rep.name])
+            fp = None if status in DOWN else fingerprint(drift[rep.name])
             self._record_state(rep.name, status, fp, now, grouped, drift[rep.name])
         for event, items in grouped.items():  # one notification per event type, not per Replica
             self.notifier.emit_grouped(event, items)
@@ -230,7 +242,10 @@ class Runner:
             return None
 
     async def _auto_revert(
-        self, p_counts: dict[Setting, int], drift: dict[str, list[Drift]], unreachable: set[str]
+        self,
+        p_counts: dict[Setting, int],
+        drift: dict[str, list[Drift]],
+        unreachable: dict[str, Status],
     ) -> bool:
         """Revert plain Drift on opted-in Replicas, under the lock. Returns whether it wrote."""
         names = [r.name for r in self.cfg.replicas if r.auto_revert]
@@ -371,6 +386,13 @@ class Runner:
             elif event == "instance_unreachable":
                 self.notifier.emit(
                     event, name, f"{name} didn't answer. Check that its API is reachable."
+                )
+            elif event == "login_failed":
+                self.notifier.emit(
+                    event,
+                    name,
+                    f"{name} rejected Plumb's app password, so it wasn't Checked. "
+                    "Check the app password on the Pi-hole, then update it in Plumb.",
                 )
             else:
                 self.notifier.emit(event, name, f"{name} is answering again.")
