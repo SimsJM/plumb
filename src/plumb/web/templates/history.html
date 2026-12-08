@@ -65,7 +65,7 @@
       <td>Setting change</td>
       <td>{{ e.instance or "—" }}</td>
       <td colspan="2">{{ "Auto-revert" if auto else e.change }}</td>
-      <td>{% if auto %}{{ "off → on" if e.change == "auto_revert_on" else "on → off" }}{% else %}{{ e.before }} → {{ e.after }}{% endif %}</td>
+      <td>{% if auto %}{{ "off → on" if e.change == "auto_revert_on" else "on → off" }}{% else %}{{ e.before or "—" }} → {{ e.after or "—" }}{% endif %}</td>
       <td><span class="badge badge-in-step">Done</span></td>
       <td></td>
     </tr>
