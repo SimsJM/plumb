@@ -6,7 +6,7 @@ import json
 import sqlite3
 import threading
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -148,12 +148,35 @@ class HistoryStore:
         return _entry(row) if row else None
 
     @staticmethod
-    def _where(instance: str | None, action: str | None, setting: Setting | None):
+    def _where(
+        instance: str | None = None,
+        action: str | None = None,
+        setting: Setting | None = None,
+        actor: str | None = None,
+        failed: bool = False,
+        since: str | None = None,
+        until: str | None = None,
+    ):
+        """WHERE for History's filters. actor "you" means a person (admin, or anonymous with
+        auth: none). since and until are UTC dates (YYYY-MM-DD), both included."""
         clauses, args = [], []
         for column, value in (("instance", instance), ("action", action), ("setting", setting)):
             if value:
                 clauses.append(f"{column} = ?")
                 args.append(str(value))
+        if actor == "you":
+            clauses.append("actor IN ('admin', 'anonymous')")
+        elif actor:
+            clauses.append("actor = ?")
+            args.append(actor)
+        if failed:
+            clauses.append("ok = 0")
+        if since:
+            clauses.append("at >= ?")  # ISO timestamps sort as text, so a date is midnight
+            args.append(since)
+        if until:
+            clauses.append("at < ?")
+            args.append((date.fromisoformat(until) + timedelta(days=1)).isoformat())
         return (" WHERE " + " AND ".join(clauses)) if clauses else "", args
 
     def list(
@@ -197,24 +220,30 @@ class HistoryStore:
         instance: str | None = None,
         action: str | None = None,
         setting: Setting | None = None,
+        actor: str | None = None,
+        failed: bool = False,
+        since: str | None = None,
+        until: str | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[list[HistoryEntry | SettingChange], int]:
-        """History's page: writes and setting changes, newest first, and the total. An action or
-        Shared setting filter matches writes only; action "settings" matches changes only."""
-        changes = action in (None, "settings") and setting is None
+        """History's page: writes and setting changes, newest first, and the total. An action,
+        Shared setting or failed filter matches writes only; action "settings" matches changes
+        only. Instance, actor and dates match both."""
+        shared = {"instance": instance, "actor": actor, "since": since, "until": until}
+        changes = action in (None, "settings") and setting is None and not failed
         writes = action != "settings"
-        where, args = self._where(instance, action if writes else None, setting)
         parts, all_args = [], []
         if writes:
+            where, args = self._where(action=action, setting=setting, failed=failed, **shared)
             parts.append(f"SELECT 'write' AS kind, id, at FROM history{where}")  # noqa: S608
             all_args += args
         if changes:
-            parts.append(
-                "SELECT 'change' AS kind, id, at FROM setting_changes"  # noqa: S608
-                + (" WHERE instance = ?" if instance else "")
-            )
-            all_args += [instance] if instance else []
+            where, args = self._where(**shared)
+            parts.append(f"SELECT 'change' AS kind, id, at FROM setting_changes{where}")  # noqa: S608
+            all_args += args
+        if not parts:
+            return [], 0
         union = " UNION ALL ".join(parts)
         total = self._db.execute(f"SELECT COUNT(*) FROM ({union})", all_args).fetchone()[0]  # noqa: S608
         rows = self._db.execute(

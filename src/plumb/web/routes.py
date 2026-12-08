@@ -6,7 +6,7 @@ import hashlib
 import math
 import secrets
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -406,18 +406,42 @@ async def revert_all(request: Request, actor: str = Depends(current_actor)):
     return RedirectResponse("/revert-all", status_code=303)
 
 
+ACTOR_FILTERS = {"you": "You", "agent": "Agent (MCP)", "auto": "Auto-revert"}
+
+
+def _date_or_blank(value: str) -> str:
+    """A YYYY-MM-DD filter date, or "" when it isn't one (ignored, never an error)."""
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError:
+        return ""
+
+
 @router.get("/history", response_class=HTMLResponse)
 async def history_page(
     request: Request,
     instance: str = "",
     action: str = "",
     setting: str = "",
+    by: str = "",
+    result: str = "",
+    since: str = "",
+    until: str = "",
     page: int = 1,
     actor: str = Depends(current_actor),
 ):
     store = request.app.state.history
     setting_value = Setting(setting) if setting in {s.value for s in Setting} else None
-    filters = {"instance": instance or None, "action": action or None, "setting": setting_value}
+    since, until = _date_or_blank(since), _date_or_blank(until)
+    filters = {
+        "instance": instance or None,
+        "action": action or None,
+        "setting": setting_value,
+        "actor": by if by in ACTOR_FILTERS else None,
+        "failed": result == "failed",
+        "since": since or None,
+        "until": until or None,
+    }
     total = store.timeline(**filters, limit=0)[1]
     pages = max(1, math.ceil(total / PAGE_SIZE))
     page = min(max(1, page), pages)
@@ -434,6 +458,11 @@ async def history_page(
         f_instance=instance,
         f_action=action,
         f_setting=setting_value.value if setting_value else "",
+        f_by=filters["actor"] or "",
+        f_result="failed" if filters["failed"] else "",
+        f_since=since,
+        f_until=until,
+        ACTOR_FILTERS=ACTOR_FILTERS,
         filtered=any(filters.values()),
         superseded=store.superseded([e.id for e in entries]),
         undone_at={e.undo_of: o.at for e in entries if e.undo_of and (o := store.get(e.undo_of))},

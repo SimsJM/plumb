@@ -8,6 +8,7 @@ import logging
 from collections import Counter
 from collections.abc import Callable
 from typing import Literal
+from urllib.parse import quote
 
 from .config import NotificationsConfig
 from .diff import DOWN, Drift
@@ -109,7 +110,10 @@ class Notifier:
 
     def emit(self, event: Event, instance: str, body: str) -> None:
         title = f"Plumb: {instance} {EVENT_WORDS[event]}"
-        path = f"/replicas/{instance}" if event in REPLICA_EVENTS else "/"
+        if event == "auto_reverted":  # what it changed, rather than the Drift that's left
+            path = f"/history?instance={quote(instance)}&by=auto"
+        else:
+            path = f"/replicas/{instance}" if event in REPLICA_EVENTS else "/"
         self._deliver(event, title, body, path)
 
     def emit_grouped(self, event: Event, items: list[tuple[str, str]]) -> None:
@@ -126,7 +130,7 @@ class Notifier:
             "auto_reverted": f"Plumb: Auto-revert on {n} Replicas",
         }[event]
         body = "\n".join(f"{name}: {summary}" for name, summary in items)
-        self._deliver(event, title, body, "/")
+        self._deliver(event, title, body, "/history?by=auto" if event == "auto_reverted" else "/")
 
     def _deliver(self, event: Event, title: str, body: str, path: str) -> None:
         if not self.cfg.urls or not getattr(self.cfg.events, event) or self._send is None:
