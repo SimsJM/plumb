@@ -25,6 +25,7 @@
         <li><strong class="verb{% if w.verb == 'Delete' %} verb-delete{% endif %}">{{ w.verb }}</strong> <code class="identity">{{ w.item }}</code> {{ w.rest }}</li>
         {% endfor %}
       </ul>
+      {% if plain|selectattr("setting", "equalto", "cnames")|list %}<p class="muted">{{ CNAME_NOTE.format(name) }}</p>{% endif %}
       {% if conflicts %}<p class="muted">{{ conflicts }} {{ "Conflict waits" if conflicts == 1 else "Conflicts wait" }} for you.</p>{% endif %}
       <div class="action-row">
         <button type="submit" name="auto_revert" value="on" class="btn btn-danger">Turn on and Revert {{ plain|length }} {{ "Item" if plain|length == 1 else "Items" }}</button>

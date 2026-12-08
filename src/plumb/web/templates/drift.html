@@ -85,6 +85,7 @@
                      data-revert='{{ write_plan(d, "revert", cfg.primary.name)|tojson }}'
                      data-promote='{{ write_plan(d, "promote", cfg.primary.name)|tojson }}'
                      {% if d.conflict %}data-conflict="1"{% endif %}
+                     {% if setting == "cnames" %}data-cname="1"{% endif %}
                      {% if d.kind == "extra" and not (setting == "groups" and d.key == ("Default",)) %}data-extra="{{ setting.value }}"{% endif %}></td>
           <td><label for="{{ cid }}"><code class="identity">{{ identity(d.setting, d.key) }}</code></label></td>
           <td class="col-primary" data-label="Primary · {{ cfg.primary.name }}">
@@ -118,6 +119,7 @@
       <h2 class="box-title" id="review-title"></h2>
       <ul></ul>
       <p class="mass-confirm notice notice-error" hidden><label><input type="checkbox" name="confirm_mass_delete" value="1" disabled> <strong>Warning:</strong> this deletes most of these Items from {{ replica }}. Tick to confirm.</label></p>
+      <p class="cname-note muted" hidden></p>
       <p class="promote-note" hidden>The other Replicas will show these Items as Drift at the next Check.</p>
       <div class="action-row">
         <button type="submit" name="action" class="btn btn-danger confirm"></button>
@@ -181,6 +183,9 @@
       var where = action === 'revert' ? ' on ' + replica : ' to ' + primary;
       box.querySelector('h2').textContent = verb + ' will make ' + (chosen.length === 1 ? 'this write' : 'these ' + chosen.length + ' writes') + where;
       box.querySelector('.promote-note').hidden = action !== 'promote';
+      var cname = box.querySelector('.cname-note');
+      cname.hidden = !Array.prototype.some.call(chosen, function (c) { return c.dataset.cname; });
+      cname.textContent = {{ CNAME_NOTE|tojson }}.replace('{}', action === 'revert' ? replica : primary);
       var confirm = box.querySelector('.confirm');
       confirm.value = action;
       confirm.textContent = verb + ' ' + plural(chosen.length) + where;

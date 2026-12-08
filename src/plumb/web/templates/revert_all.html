@@ -98,6 +98,7 @@
     <section class="box review" hidden aria-labelledby="review-title" tabindex="-1">
       <h2 class="box-title" id="review-title"></h2>
       <div class="plans"></div>
+      <p class="cname-note muted" hidden></p>
       <p class="mass-confirm notice notice-error" hidden><label><input type="checkbox" name="confirm_mass_delete" value="1" disabled> <strong>Warning:</strong> this deletes most of these Items from <span class="mass-where"></span>. Tick to confirm.</label></p>
       <div class="action-row">
         <button type="submit" class="btn btn-danger confirm"></button>
@@ -159,6 +160,14 @@
         plans.append(h, ul);
       });
       box.querySelector('h2').textContent = 'Revert will make ' + (total === 1 ? 'this write' : 'these ' + total + ' writes') + ' on ' + Object.keys(by).length + (Object.keys(by).length === 1 ? ' Replica' : ' Replicas');
+      var hit_c = [];
+      chosen.forEach(function (c) {
+        if (c.dataset.setting !== 'cnames') return;
+        JSON.parse(c.dataset.plans).forEach(function (w) { if (hit_c.indexOf(w.replica) < 0) hit_c.push(w.replica); });
+      });
+      var note = box.querySelector('.cname-note');
+      note.hidden = !hit_c.length;
+      note.textContent = {{ CNAME_NOTE|tojson }}.replace('{}', hit_c.join(' and '));
       var confirm = box.querySelector('.confirm');
       confirm.textContent = 'Revert ' + total + (total === 1 ? ' write' : ' writes');
       var hit = massDelete(chosen);

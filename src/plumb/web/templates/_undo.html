@@ -7,6 +7,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <p>Undo will make this write on {{ e.instance }}:</p>
     <p><strong class="verb{% if w.verb == 'Delete' %} verb-delete{% endif %}">{{ w.verb }}</strong> <code class="identity">{{ w.item }}</code> {{ w.rest }}</p>
+    {% if e.setting == "cnames" %}<p class="muted">{{ CNAME_NOTE.format(e.instance) }}</p>{% endif %}
     <div class="action-row">
       <button type="submit" class="btn btn-danger">Undo 1 Item on {{ e.instance }}</button>
       <button type="button" class="btn cancel">Cancel</button>
