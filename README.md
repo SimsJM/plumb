@@ -166,6 +166,7 @@ All settings live in `config.yml`, which is optional: without it, every setting 
 | `PLUMB_CONFIG` | The config path. Defaults to `/config/config.yml`. |
 | `PLUMB_BIND` | Overrides `bind`. |
 | `PLUMB_MCP_TOKEN` | Optional. Turns on `/mcp` for agents. |
+| `PLUMB_MCP_READ_TOKEN` | Optional. A second `/mcp` token that reaches only the read tools, even with `mcp.allow_writes: true`. Use it for agents that only report. |
 | *each `password_env`* | That Instance's Pi-hole app password. |
 
 Plumb reads `.env` only when its container is created. After changing it, run `docker compose up -d --force-recreate`.
@@ -224,6 +225,7 @@ notifications:
 Plumb includes an [MCP](https://modelcontextprotocol.io) server, so an AI agent can look after your Pi-holes. It's served at `/mcp` on the same port, over streamable HTTP, and shares the UI's lock, History and notifications.
 
 - **Switch it on** by setting `PLUMB_MCP_TOKEN` (at least 24 characters). Without it, `/mcp` doesn't exist.
+- **A read-only token:** set `PLUMB_MCP_READ_TOKEN` too (at least 24 characters, different from `PLUMB_MCP_TOKEN`) and give it to agents that only need to look. It never reaches `revert`, `promote` or `undo`. It also turns `/mcp` on by itself.
 - **Read tools are always available:** `get_status`, `run_check`, `list_drift` and `list_history`.
 - **Write tools appear only with `mcp.allow_writes: true`:** `revert`, `promote` and `undo`. Agents follow the same rules as the UI: a Conflict can't be promoted, and anything that changed since the last Check is skipped. Every change is recorded in History with the actor `agent`, so you can undo it in the UI.
 

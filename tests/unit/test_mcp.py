@@ -5,6 +5,7 @@ import pytest
 from fakes import FakePihole, bl, dom, fake_factory, make_config
 from fastapi.testclient import TestClient
 from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import SecretStr
 
 from plumb.config import McpConfig, NotificationsConfig
 from plumb.history import HistoryStore
@@ -250,3 +251,44 @@ async def test_mass_delete_revert_refused_for_agent(tmp_path):
     out = await call(mcp, "revert", replica="ph2", drift_ids=ids[:4])  # a small Revert
     assert all(r["ok"] for r in out["results"])
     assert len(fakes["ph2"].state[Setting.BLOCKLISTS]) == 1
+
+
+READ = "r" * 32
+
+
+def tools_over_http(client, token):
+    auth = {**HEADERS, "Authorization": f"Bearer {token}"}
+    client.post("/mcp", json=INIT, headers=auth)
+    r = client.post("/mcp", json=rpc("tools/list", id_=2), headers=auth)
+    assert r.status_code == 200, r.text
+    return {t["name"] for t in r.json()["result"]["tools"]}
+
+
+def test_read_token_reaches_read_tools_only(tmp_path):
+    cfg, runner, _ = build(tmp_path, allow_writes=True)
+    cfg.mcp_read_token = SecretStr(READ)
+    with TestClient(create_app(cfg, runner=runner, start_scheduler=False)) as client:
+        assert "revert" in tools_over_http(client, TOKEN)  # the write token is unchanged
+        read = tools_over_http(client, READ)
+        assert "list_drift" in read and not read & {"revert", "promote", "undo"}
+
+
+def test_read_token_alone_turns_mcp_on(tmp_path):
+    cfg, runner, _ = build(tmp_path, allow_writes=True, token=None)
+    cfg.mcp_read_token = SecretStr(READ)
+    with TestClient(create_app(cfg, runner=runner, start_scheduler=False)) as client:
+        assert "revert" not in tools_over_http(client, READ)
+        assert client.post("/mcp", json=INIT, headers=HEADERS).status_code == 401
+
+
+@pytest.mark.parametrize(
+    "read,match",
+    [("short", "at least 24"), (TOKEN, "must differ")],
+)
+def test_bad_read_token_rejected(tmp_path, read, match):
+    from plumb.config import ConfigError, load_config
+
+    env = {"PLUMB_SECRET_KEY": "k", "PLUMB_MCP_TOKEN": TOKEN, "PLUMB_MCP_READ_TOKEN": read}
+    (tmp_path / "c.yml").write_text("auth: none\n")
+    with pytest.raises(ConfigError, match=f"PLUMB_MCP_READ_TOKEN: .*{match}"):
+        load_config(tmp_path / "c.yml", env=env)

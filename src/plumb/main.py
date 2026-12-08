@@ -55,13 +55,16 @@ def create_app(
         history = HistoryStore(cfg.database)
         runner = Runner(cfg, history, Notifier(cfg.notifications, cfg.public_url))
 
-    mcp = None
+    servers = {}  # bearer token -> the MCP server it reaches
     mcp_app = None
-    if cfg.mcp_token:
+    if cfg.mcp_token or cfg.mcp_read_token:
         from .mcp_server import build_mcp, mcp_asgi_app
 
-        mcp = build_mcp(cfg, runner)
-        mcp_app = mcp_asgi_app(mcp, cfg.mcp_token.get_secret_value())
+        if cfg.mcp_token:
+            servers[cfg.mcp_token.get_secret_value()] = build_mcp(cfg, runner)
+        if cfg.mcp_read_token:
+            servers[cfg.mcp_read_token.get_secret_value()] = build_mcp(cfg, runner, writes=False)
+        mcp_app = mcp_asgi_app(servers)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -72,8 +75,8 @@ def create_app(
             else None
         )
         async with contextlib.AsyncExitStack() as stack:
-            if mcp is not None:
-                await stack.enter_async_context(mcp.session_manager.run())
+            for server in servers.values():
+                await stack.enter_async_context(server.session_manager.run())
             yield
         for t in (task, updates):
             if t:
