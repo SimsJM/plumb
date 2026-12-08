@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
 
@@ -19,6 +20,13 @@ log = logging.getLogger(__name__)
 TIMEOUT = 10.0
 # How long to wait for FTL to restart after a CNAME write, or to load new lists after gravity.
 RESTART_TIMEOUT = 30.0
+# Pi-hole's /api/lists `status` codes (see docs/API-NOTES.md: not yet checked on a live Pi-hole).
+BLOCKLIST_STATUS = {
+    1: "updated",
+    2: "unchanged",
+    3: "failed, using the cached copy",
+    4: "failed, no copy",
+}
 
 
 class InstanceUnreachable(Exception):
@@ -35,6 +43,10 @@ class LoginFailed(PiholeError):
 
 def _seg(value: str) -> str:
     return quote(value, safe="")
+
+
+def _iso(unix: float | None) -> str | None:
+    return datetime.fromtimestamp(unix, UTC).isoformat() if unix else None
 
 
 class PiholeClient:
@@ -158,6 +170,19 @@ class PiholeClient:
         groups = await self._raw(Setting.GROUPS)
         self._group_ids = {g["name"]: g["id"] for g in groups}
         return self._group_ids
+
+    async def blocklist_health(self) -> list[dict]:
+        return [
+            {
+                "address": raw.get("address", ""),
+                "type": raw.get("type", ""),
+                "enabled": bool(raw.get("enabled")),
+                "status": BLOCKLIST_STATUS.get(raw.get("status"), "unknown"),
+                "domains": raw.get("number"),
+                "updated": _iso(raw.get("date_updated")),
+            }
+            for raw in await self._raw(Setting.BLOCKLISTS)
+        ]
 
     # -- writes ----------------------------------------------------------------
 

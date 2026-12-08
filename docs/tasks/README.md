@@ -65,6 +65,7 @@ These come from `docs/ROADMAP.md` and the product review of November 2026, not f
 | 34 | History filters | none |
 | 35 | Say that CNAME writes restart DNS | none |
 | 36 | A link per Replica in notifications | none |
+| 43 | Blocklist health for agents | none |
 
 ## Rules for every task
 

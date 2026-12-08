@@ -27,6 +27,7 @@ class FakePihole:
         self.sessions = 0
         self.has_api_password = True
         self.app_sudo: bool | None = True  # what config_writes_allowed answers
+        self.health: list[dict] = []  # what blocklist_health answers
 
     def put(self, *items: Item) -> None:
         for item in items:
@@ -64,6 +65,10 @@ class FakePihole:
 
     async def group_ids(self) -> dict[str, int]:
         return {key[0]: i for i, key in enumerate(self.state[Setting.GROUPS])}
+
+    async def blocklist_health(self) -> list[dict]:
+        self._check()
+        return self.health
 
     def _write(self, op: str, item: Item):
         self._check()
