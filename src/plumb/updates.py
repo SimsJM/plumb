@@ -41,7 +41,12 @@ async def latest_update(transport: httpx.AsyncBaseTransport | None = None) -> di
 
 
 async def watch_for_updates(state) -> None:
-    """Keeps state.update current: the newer release, or None."""
+    """Keeps state.update current: the newer release, or None. check_for_updates can change on
+    the Settings page, so it's read on every pass; while off, nothing is fetched."""
     while True:
-        state.update = await latest_update()
-        await asyncio.sleep(CHECK_EVERY_SECONDS)
+        if state.cfg.check_for_updates:
+            state.update = await latest_update()
+            await asyncio.sleep(CHECK_EVERY_SECONDS)
+        else:
+            state.update = None
+            await asyncio.sleep(60)

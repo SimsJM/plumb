@@ -68,6 +68,7 @@ These come from `docs/ROADMAP.md` and the product review of November 2026, not f
 | 43 | Blocklist health for agents | none |
 | 37 | Say when results were lost to a restart | none |
 | 44 | A read-only MCP token | none |
+| 38 | Settings page | 29, 30 |
 
 ## Rules for every task
 

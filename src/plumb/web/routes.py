@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
+from .. import settings
 from ..apply import MASS_DELETE_MIN, MassDelete, mass_delete
 from ..auth import check_password, csrf_token, current_actor, verify_csrf
 from ..config import InstanceConfig, clean_url
@@ -817,3 +818,89 @@ async def remove_instance(request: Request, name: str, actor: str = Depends(curr
     await _change_instances(request, lambda cur: [i for i in cur if i.name != name])
     _set_flash(request, "/", notice=f"Removed {name}. Its History is kept.")
     return RedirectResponse("/", status_code=303)
+
+
+# -- Settings (task 38) -------------------------------------------------------------------
+
+
+def _settings_page(request: Request, error: str | None = None, status_code: int = 200):
+    cfg = request.app.state.cfg
+    return render(
+        request,
+        "settings.html",
+        status_code=status_code,
+        error=error,
+        from_yaml=request.app.state.settings_from_yaml,
+        yaml_settings=request.app.state.yaml_settings,
+        yaml_ignored=request.app.state.settings_yaml_ignored,
+        events=list(cfg.notifications.events.model_dump().items()),
+        url_count=len(cfg.notifications.urls),
+        min_interval=settings.MIN_INTERVAL,
+        **_pop_flash(request),
+    )
+
+
+@router.get("/settings", response_class=HTMLResponse)
+async def settings_view(request: Request, actor: str = Depends(current_actor)):
+    return _settings_page(request)
+
+
+def _save_settings(request: Request, actor: str, new: dict) -> None:
+    """Store, apply and record new settings."""
+    state = request.app.state
+    old = settings.current(state.cfg)
+    state.settings_store.save(new)
+    settings.apply(state.cfg, new)
+    state.runner.notifier.reconfigure(state.cfg.notifications, state.cfg.public_url)
+    now = datetime.now(UTC)
+    for label, before, after in settings.changes(old, new):
+        state.history.record_change(SettingChange(None, now, actor, "", label, before, after))
+
+
+@router.post("/settings/move", dependencies=[Depends(verify_csrf)])
+async def settings_move(request: Request, actor: str = Depends(current_actor)):
+    """Copy config.yml's settings into the database, so the Settings page can change them."""
+    state = request.app.state
+    if not state.settings_from_yaml:
+        raise HTTPException(409, "These settings are already managed here.")
+    state.settings_store.save(settings.current(state.cfg))
+    state.settings_from_yaml = False
+    state.settings_yaml_ignored = state.yaml_settings
+    _set_flash(request, "/settings", notice="Your settings are now managed here.")
+    return RedirectResponse("/settings", status_code=303)
+
+
+@router.post("/settings", response_class=HTMLResponse, dependencies=[Depends(verify_csrf)])
+async def settings_save(request: Request, actor: str = Depends(current_actor)):
+    state = request.app.state
+    if state.settings_from_yaml:
+        raise HTTPException(409, "These settings are set in config.yml. Manage them here first.")
+    form = await request.form()
+    new = settings.current(state.cfg)
+    try:
+        interval = int(str(form.get("check_interval_seconds", "")))
+    except ValueError:
+        interval = 0
+    if interval < settings.MIN_INTERVAL:
+        msg = (
+            "The Check interval must be a whole number of seconds, "
+            f"at least {settings.MIN_INTERVAL}."
+        )
+        return _settings_page(request, msg, 400)
+    public_url = str(form.get("public_url", "")).strip().rstrip("/")
+    if public_url and not public_url.startswith(("https://", "http://")):
+        return _settings_page(request, "The public URL must start with https:// or http://.", 400)
+    new["check_interval_seconds"] = interval
+    new["public_url"] = public_url or None
+    new["check_for_updates"] = bool(form.get("check_for_updates"))
+    typed = [u.strip() for u in str(form.get("notification_urls", "")).splitlines() if u.strip()]
+    if form.get("remove_urls"):
+        new["notifications"]["urls"] = []
+    elif typed:  # blank keeps the saved URLs, which are never shown back
+        new["notifications"]["urls"] = typed
+    new["notifications"]["events"] = {
+        e: bool(form.get(f"event_{e}")) for e in new["notifications"]["events"]
+    }
+    _save_settings(request, actor, new)
+    _set_flash(request, "/settings", notice="Saved.")
+    return RedirectResponse("/settings", status_code=303)

@@ -82,11 +82,16 @@ class Notifier:
         public_url: str | None,
         send: Callable[[str, str], None] | None = None,
     ):
+        self._pending: set[asyncio.Future] = set()  # held so a running send isn't collected
+        self._given = send  # a test's send survives reconfigure
+        self.reconfigure(cfg, public_url)
+
+    def reconfigure(self, cfg: NotificationsConfig, public_url: str | None) -> None:
+        """Use new notification settings, as the Settings page saves them."""
         self.cfg = cfg
         self.public_url = public_url.rstrip("/") if public_url else None
-        self._send = send
-        self._pending: set[asyncio.Future] = set()  # held so a running send isn't collected
-        if send is None and cfg.urls:
+        self._send = self._given
+        if self._given is None and cfg.urls:
             import apprise
 
             client = apprise.Apprise()

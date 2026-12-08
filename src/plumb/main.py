@@ -17,6 +17,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.routing import Route
 
+from . import settings
 from .auth import (
     SESSION_COOKIE,
     SESSION_MAX_AGE,
@@ -28,6 +29,7 @@ from .config import AppConfig, ConfigError, load_config, startup_warnings
 from .history import HistoryStore
 from .notify import Notifier
 from .runner import Runner
+from .settings import SettingsStore
 from .setup import InstanceStore, attach_stored_instances
 from .updates import watch_for_updates
 
@@ -49,6 +51,17 @@ def create_app(
             "Remove primary: and replicas: from config.yml."
         )
     setup_prefill = attach_stored_instances(cfg, store)
+    settings_store = SettingsStore(cfg.database, cfg.secret_key.get_secret_value())
+    yaml_settings = sorted(cfg.model_fields_set & set(settings.MANAGED))
+    stored_settings = settings_store.load()
+    if stored_settings is not None:
+        settings.apply(cfg, stored_settings)
+        if yaml_settings:
+            log.warning(
+                "config.yml sets %s, but Plumb uses the values saved on Settings. Remove them "
+                "from config.yml.",
+                ", ".join(yaml_settings),
+            )
     for warning in startup_warnings(cfg):
         log.warning(warning)
     if runner is None:
@@ -69,11 +82,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         task = asyncio.create_task(runner.run_forever()) if start_scheduler else None
-        updates = (
-            asyncio.create_task(watch_for_updates(app.state))
-            if start_scheduler and cfg.check_for_updates
-            else None
-        )
+        updates = asyncio.create_task(watch_for_updates(app.state)) if start_scheduler else None
         async with contextlib.AsyncExitStack() as stack:
             for server in servers.values():
                 await stack.enter_async_context(server.session_manager.run())
@@ -92,6 +101,11 @@ def create_app(
     app.state.instance_store = store
     app.state.instances_from_yaml = from_yaml  # config.yml is read-only: no UI edits
     app.state.yaml_ignored = yaml_ignored  # config.yml still lists Instances the UI now manages
+    app.state.settings_store = settings_store
+    # Settings: from config.yml (read-only until moved), or saved on the Settings page
+    app.state.settings_from_yaml = stored_settings is None and bool(yaml_settings)
+    app.state.yaml_settings = yaml_settings
+    app.state.settings_yaml_ignored = yaml_settings if stored_settings is not None else []
     app.state.setup_prefill = setup_prefill  # Instances whose passwords must be entered again
     app.add_middleware(
         SessionMiddleware,

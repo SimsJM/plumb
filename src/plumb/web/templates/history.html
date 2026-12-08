@@ -58,14 +58,14 @@
   <tbody>
     {% for e in rows %}
     {% if e.change is defined %}
-    {% set on = e.change == "auto_revert_on" %}
+    {% set auto = e.change in ("auto_revert_on", "auto_revert_off") %}
     <tr>
       <td>{{ e.at.strftime("%Y-%m-%d %H:%M:%S") }}</td>
       <td>{{ e.actor }}</td>
       <td>Setting change</td>
-      <td>{{ e.instance }}</td>
-      <td colspan="2">Auto-revert</td>
-      <td>{{ "off → on" if on else "on → off" }}</td>
+      <td>{{ e.instance or "—" }}</td>
+      <td colspan="2">{{ "Auto-revert" if auto else e.change }}</td>
+      <td>{% if auto %}{{ "off → on" if e.change == "auto_revert_on" else "on → off" }}{% else %}{{ e.before }} → {{ e.after }}{% endif %}</td>
       <td><span class="badge badge-in-step">Done</span></td>
       <td></td>
     </tr>
