@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from plumb.config import NotificationsConfig
 from plumb.history import HistoryStore
-from plumb.items import Setting
+from plumb.items import Item, Setting
 from plumb.main import create_app
 from plumb.notify import Notifier
 from plumb.runner import Runner
@@ -394,6 +394,20 @@ def test_auto_revert_links_to_its_history(tmp_path):
     client, runner, fakes = build(tmp_path)
     check(runner)
     assert 'href="/history?instance=ph2&by=auto"' in client.get("/replicas/ph2").text
+
+
+def cname(domain: str, target: str) -> Item:
+    return Item(Setting.CNAMES, (domain,), {"target": target, "ttl": None})
+
+
+def test_reviews_say_cname_writes_restart_dns(tmp_path):
+    client, runner, fakes = build(tmp_path, replicas=("ph2",))
+    fakes["ph1"].put(cname("nas.lan", "storage.lan"), dom("x.com"))
+    check(runner)
+    page = client.get("/replicas/ph2").text
+    assert page.count('data-cname="1"') == 1  # the CNAME row only, so the note shows only for it
+    asyncio.run(runner.apply("revert", "ph2", [(Setting.CNAMES, ("nas.lan",))], "admin"))
+    assert "CNAME writes restart ph2&#39;s DNS" in client.get("/history").text  # in its Undo
 
 
 def test_favicon(tmp_path):

@@ -1,3 +1,4 @@
+import asyncio
 import json
 import re
 import sqlite3
@@ -9,7 +10,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from plumb.config import AppConfig, ConfigError, InstanceConfig, NotificationsConfig
 from plumb.history import HistoryStore
-from plumb.items import Setting
+from plumb.items import Item, Setting
 from plumb.main import create_app
 from plumb.mcp_server import build_mcp
 from plumb.notify import Notifier
@@ -389,6 +390,13 @@ def test_turning_auto_revert_on_reviews_the_drift_then_reverts_it(tmp_path):
     assert fakes["ph2"].get(Setting.BLOCKLISTS, ("https://a.example/list.txt", "block"))
     history = client.get("/history").text
     assert "Setting change" in history and "off → on" in history
+
+
+def test_turning_auto_revert_on_says_cname_writes_restart_dns(tmp_path):
+    client, cfg, runner, fakes = set_up_off(tmp_path)
+    fakes["ph1"].put(Item(Setting.CNAMES, ("nas.lan",), {"target": "storage.lan", "ttl": None}))
+    asyncio.run(runner.check())
+    assert "CNAME writes restart ph2&#39;s DNS" in client.get("/replicas/ph2").text
 
 
 def test_turning_auto_revert_off_is_one_click_and_recorded(tmp_path):

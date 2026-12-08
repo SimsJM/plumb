@@ -32,6 +32,11 @@ BUILD = hashlib.sha256(
     )
 ).hexdigest()[:12]
 templates.env.globals["build"] = BUILD
+# Each CNAME write restarts that Pi-hole's DNS (FTL) for about 1.5 s, measured 2026-11-28.
+templates.env.globals["CNAME_NOTE"] = (
+    "CNAME writes restart {}'s DNS for about 2 seconds each time. "
+    "Clients retry, so most won't notice."
+)
 
 STATUS_WORDS = {
     "ok": "In step",
