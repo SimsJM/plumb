@@ -93,7 +93,9 @@ def test_grouped_three_replicas_one_message():
     assert sent == [
         (
             "Plumb: Drift on 3 Replicas",
-            "ph2: 1 Drift\nph3: 2 Drift\nph4: 3 Drift\nhttps://plumb.lan/",
+            "ph2: 1 Drift\nhttps://plumb.lan/replicas/ph2\n"
+            "ph3: 2 Drift\nhttps://plumb.lan/replicas/ph3\n"
+            "ph4: 3 Drift\nhttps://plumb.lan/replicas/ph4",
         )
     ]
 
@@ -150,4 +152,7 @@ def test_auto_reverted_links_to_what_it_changed():
     n.emit_grouped("auto_reverted", [("ph2", "Reverted 1")])
     n.emit_grouped("auto_reverted", [("ph2", "Reverted 1"), ("ph3", "Reverted 2")])
     assert sent[0][1].endswith("https://plumb.lan/history?instance=ph2&by=auto")
-    assert sent[1][1].endswith("https://plumb.lan/history?by=auto")
+    assert sent[1][1] == (
+        "ph2: Reverted 1\nhttps://plumb.lan/history?instance=ph2&by=auto\n"
+        "ph3: Reverted 2\nhttps://plumb.lan/history?instance=ph3&by=auto"
+    )
