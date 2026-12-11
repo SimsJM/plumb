@@ -73,6 +73,8 @@ These come from `docs/ROADMAP.md` and the product review of November 2026, not f
 | 41 | Send a test notification | 38 |
 | 40 | Record Instance changes in History | 38 |
 | 42 | History retention | 38 |
+| 45 | Tidy the copy and fix the Settings layout (to do) | none |
+| 46 | Layout and colour fixes from the UI review (to do) | none |
 
 ## Rules for every task
 
