@@ -1,4 +1,5 @@
-"""Generate tokens.css and favicon.svg in src/plumb/web/static/ from docs/design-system/tokens.json.
+"""Generate tokens.css (from docs/design-system/tokens.json) and favicon.svg, both in
+src/plumb/web/static/.
 
 Run after changing tokens.json:  uv run python scripts/build_tokens_css.py
 """
@@ -40,25 +41,24 @@ def render(tokens: dict) -> str:
     )
 
 
-def favicon(tokens: dict) -> str:
-    """The mark from the cover art: a plumb line with a raspberry bob, on the sidebar block.
+def favicon() -> str:
+    """The logo: a plumb bob hanging through an open ring.
 
-    A favicon can't read CSS variables, so the token values are written in. The bob uses the
-    dark-theme raspberry because it sits on the dark sidebar fill.
+    Its green is shared with Scout's logo. It isn't a Plumb UI colour, so it isn't a token.
     """
-    color = {t["name"]: t["value"] for t in tokens["color"]["tokens"]}
+    green = "#5f8a66"
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
-        f'<rect width="64" height="64" rx="8" fill="{color["sidebar"]["light"]}"/>'
-        f'<rect x="30" y="0" width="4" height="34" fill="{color["on-sidebar"]["light"]}"/>'
-        f'<circle cx="32" cy="43" r="12" fill="{color["raspberry"]["dark"]}"/>'
+        f'<path d="M21.0 47.1A22 22 0 1 1 43.0 47.1" fill="none"'
+        f' stroke="{green}" stroke-width="8"/>'
+        f'<path d="M29 8H35V25H40V39L32 61L24 39V25H29Z" fill="{green}"/>'
         "</svg>\n"
     )
 
 
 def main() -> int:
     tokens = json.loads(TOKENS.read_text())
-    outputs = {OUT: render(tokens), FAVICON: favicon(tokens)}
+    outputs = {OUT: render(tokens), FAVICON: favicon()}
     if "--check" in sys.argv:
         return 0 if all(p.exists() and p.read_text() == c for p, c in outputs.items()) else 1
     for path, content in outputs.items():
