@@ -4,6 +4,10 @@ All notable changes to Plumb are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Changed
+
+- New logo and tab icon: a plumb bob in an open ring.
+
 ## [0.2.0] - 2026-12-08
 
 ### Added

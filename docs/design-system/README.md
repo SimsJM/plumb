@@ -50,7 +50,7 @@ Source Sans 3 for everything, Source Code Pro for Item identities (URLs, domains
 
 ## Iconography and logo
 
-There's no logo yet. Set the wordmark as "plumb" in Source Sans 3 Semibold, lowercase, with a `raspberry` dot as the bob. Use line icons at 16px in `currentColor`. Don't borrow the Pi-hole raspberry mark.
+The logo is a plumb bob hanging through an open ring, in one green (`#5f8a66`) that matches Scout's logo. The green is for the logo only, never the UI. `scripts/build_tokens_css.py` writes it to `favicon.svg`. Set the wordmark as "plumb" in Source Sans 3 Semibold, lowercase, with a `raspberry` dot as the bob. Use line icons at 16px in `currentColor`. Don't borrow the Pi-hole raspberry mark.
 
 ## Where the values come from
 
